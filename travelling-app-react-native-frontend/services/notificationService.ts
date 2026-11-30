@@ -44,7 +44,11 @@ export const getNotifications = async (
   params?: GetNotificationsParams,
   onUpdate?: (data: NotificationsResponse) => void
 ): Promise<NotificationsResponse> => {
-  const cacheKey = createCacheKey.notifications('current-user', params?.isRead === false);
+  const cacheKey = createCacheKey.notifications(
+    'current-user',
+    params?.isRead === false,
+    params
+  );
   
   return CacheService.getWithSWR<NotificationsResponse>(
     cacheKey,

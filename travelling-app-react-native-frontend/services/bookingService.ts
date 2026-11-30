@@ -69,7 +69,7 @@ export const getMyBookings = async (
   params?: GetBookingsParams,
   onUpdate?: (data: BookingsResponse) => void
 ): Promise<BookingsResponse> => {
-  const cacheKey = createCacheKey.bookings(params?.userId, params?.status);
+  const cacheKey = createCacheKey.bookings(params?.userId, params?.status, params);
   
   return CacheService.getWithSWR<BookingsResponse>(
     cacheKey,
@@ -138,7 +138,7 @@ export const getAllBookings = async (
   params?: GetBookingsParams,
   onUpdate?: (data: BookingsResponse) => void
 ): Promise<BookingsResponse> => {
-  const cacheKey = `admin:${createCacheKey.bookings('admin', params?.status)}`;
+  const cacheKey = `admin:${createCacheKey.bookings('admin', params?.status, params)}`;
   
   return CacheService.getWithSWR<BookingsResponse>(
     cacheKey,

@@ -172,17 +172,34 @@ export const createCacheKey = {
   
   tourDetail: (id: string) => `tour:${id}`,
   
-  bookings: (userId?: string, status?: string) => {
-    if (status) {
-      return `bookings:${userId}:${status}`;
-    }
-    return `bookings:${userId}:all`;
+  bookings: (userId?: string, status?: string, params?: any) => {
+    const baseKey = status
+      ? `bookings:${userId}:${status}`
+      : `bookings:${userId}:all`;
+    const extraParams = Object.keys(params || {})
+      .filter(key => !['userId', 'status'].includes(key) && params?.[key] !== undefined)
+      .sort()
+      .map(key => `${key}:${params?.[key]}`)
+      .join('|');
+
+    return extraParams ? `${baseKey}|${extraParams}` : baseKey;
   },
   
   bookingDetail: (id: string) => `booking:${id}`,
   
-  notifications: (userId?: string, unreadOnly?: boolean) => {
-    return `notifications:${userId}:${unreadOnly ? 'unread' : 'all'}`;
+  notifications: (
+    userId?: string,
+    unreadOnly?: boolean,
+    params?: any
+  ) => {
+    const baseKey = `notifications:${userId}:${unreadOnly ? 'unread' : 'all'}`;
+    const extraParams = Object.keys(params || {})
+      .filter(key => !['isRead'].includes(key) && params?.[key] !== undefined)
+      .sort()
+      .map(key => `${key}:${params?.[key]}`)
+      .join('|');
+
+    return extraParams ? `${baseKey}|${extraParams}` : baseKey;
   },
   
   notificationCount: (userId: string) => `notifications:${userId}:count`,
