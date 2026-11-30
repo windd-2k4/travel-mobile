@@ -1,13 +1,13 @@
 import { CacheDB } from './database';
 
 export const CacheTTL = {
-  TOURS: 300 * 60 * 1000, 
-  TOUR_DETAIL: 300 * 60 * 1000, 
-  BOOKINGS: 30 * 60 * 1000, 
+  TOURS: 5 * 60 * 1000,
+  TOUR_DETAIL: 10 * 60 * 1000,
+  BOOKINGS: 1 * 60 * 1000,
   NOTIFICATIONS: 30 * 1000, 
-  USER_PROFILE: 30 * 60 * 1000,
-  HOTELS: 300 * 60 * 1000,
-  HOTEL_DETAIL: 300 * 60 * 1000,
+  USER_PROFILE: 5 * 60 * 1000,
+  HOTELS: 5 * 60 * 1000,
+  HOTEL_DETAIL: 10 * 60 * 1000,
 };
 
 type FetchCallback<T> = () => Promise<T>;
