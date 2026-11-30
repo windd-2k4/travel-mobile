@@ -25,12 +25,17 @@ const getReview = catchAsync(async (req, res) => {
 });
 
 const updateReview = catchAsync(async (req, res) => {
-  const review = await reviewService.updateReviewById(req.params.reviewId, req.user.id, req.body);
+  const review = await reviewService.updateReviewById(
+    req.params.reviewId,
+    req.user.id,
+    req.body,
+    req.user.role
+  );
   res.send(review);
 });
 
 const deleteReview = catchAsync(async (req, res) => {
-  await reviewService.deleteReviewById(req.params.reviewId, req.user.id);
+  await reviewService.deleteReviewById(req.params.reviewId, req.user.id, req.user.role);
   res.status(httpStatus.NO_CONTENT).send();
 });
 

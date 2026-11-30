@@ -49,12 +49,13 @@ const getReviewById = async (id) => {
  * @param {Object} updateBody
  * @returns {Promise<Review>}
  */
-const updateReviewById = async (reviewId, userId, updateBody) => {
+const updateReviewById = async (reviewId, userId, updateBody, userRole = 'user') => {
   const review = await getReviewById(reviewId);
   if (!review) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Review not found');
   }
-  if (review.userId.toString() !== userId.toString()) {
+  const reviewOwnerId = review.userId?._id || review.userId;
+  if (userRole !== 'admin' && reviewOwnerId.toString() !== userId.toString()) {
     throw new ApiError(httpStatus.FORBIDDEN, 'You can only update your own reviews');
   }
   Object.assign(review, updateBody);
@@ -68,12 +69,13 @@ const updateReviewById = async (reviewId, userId, updateBody) => {
  * @param {ObjectId} userId
  * @returns {Promise<Review>}
  */
-const deleteReviewById = async (reviewId, userId) => {
+const deleteReviewById = async (reviewId, userId, userRole = 'user') => {
   const review = await getReviewById(reviewId);
   if (!review) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Review not found');
   }
-  if (review.userId.toString() !== userId.toString()) {
+  const reviewOwnerId = review.userId?._id || review.userId;
+  if (userRole !== 'admin' && reviewOwnerId.toString() !== userId.toString()) {
     throw new ApiError(httpStatus.FORBIDDEN, 'You can only delete your own reviews');
   }
   await review.remove();

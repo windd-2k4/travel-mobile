@@ -7,6 +7,7 @@ const allRoles = {
     'manageHotels',
     'manageBookings',
     'manageServices',
+    'manageReviews',
   ],
 };
 
