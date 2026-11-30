@@ -3,8 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 import { router } from 'expo-router';
 
-// Cấu hình base URL cho API
-const API_BASE_URL = 'https://travel-app-server-c32dea6131a4.herokuapp.com/v1';
+// Configure with EXPO_PUBLIC_API_URL so each environment can use its own backend.
+// Examples: http://localhost:3000/v1 (web/iOS), http://10.0.2.2:3000/v1 (Android emulator).
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000/v1';
 
 // Tạo instance axios
 const api = axios.create({
