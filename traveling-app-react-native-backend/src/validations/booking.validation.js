@@ -9,9 +9,8 @@ const createBooking = {
     numberOfPeople: Joi.number().required().min(1),
     startDate: Joi.date().required(),
     endDate: Joi.date().required().min(Joi.ref('startDate')),
-    totalPrice: Joi.number().required().min(0),
-    status: Joi.string().valid('pending', 'confirmed', 'cancelled', 'completed'),
-    paymentStatus: Joi.string().valid('unpaid', 'paid', 'refunded'),
+    // Accepted for backwards compatibility, but the backend recalculates it.
+    totalPrice: Joi.number().min(0),
   }),
 };
 

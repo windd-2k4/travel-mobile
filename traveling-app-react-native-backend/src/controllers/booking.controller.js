@@ -21,6 +21,10 @@ const getBooking = catchAsync(async (req, res) => {
   if (!booking) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Booking not found');
   }
+  const bookingUserId = booking.userId?._id?.toString() || booking.userId?.toString();
+  if (req.user.role !== 'admin' && bookingUserId !== req.user.id.toString()) {
+    throw new ApiError(httpStatus.FORBIDDEN, 'You can only view your own bookings');
+  }
   res.send(booking);
 });
 

@@ -1,8 +1,38 @@
 const httpStatus = require('http-status');
-const { Booking, User, Tour } = require('../models');
+const { Booking, User, Tour, Hotel, Service } = require('../models');
 const ApiError = require('../utils/ApiError');
 const notificationService = require('./notification.service');
 const emailService = require('./email.service');
+
+const calculateBookingTotal = async (bookingBody) => {
+  const serviceIds = [...new Set(bookingBody.services || [])];
+  const [tour, hotel, services] = await Promise.all([
+    Tour.findById(bookingBody.tourId),
+    bookingBody.hotelId ? Hotel.findById(bookingBody.hotelId) : null,
+    serviceIds.length ? Service.find({ _id: { $in: serviceIds } }) : [],
+  ]);
+
+  if (!tour) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Tour not found');
+  }
+  if (bookingBody.hotelId && !hotel) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'Hotel not found');
+  }
+  if (services.length !== serviceIds.length) {
+    throw new ApiError(httpStatus.NOT_FOUND, 'One or more services not found');
+  }
+
+  const startDate = new Date(bookingBody.startDate);
+  const endDate = new Date(bookingBody.endDate);
+  const nights = hotel ? Math.max(1, Math.ceil((endDate - startDate) / (24 * 60 * 60 * 1000))) : 0;
+  const servicesTotal = services.reduce((total, service) => total + service.price, 0);
+  const totalPrice =
+    tour.pricePerPerson * bookingBody.numberOfPeople +
+    (hotel ? hotel.pricePerNight * nights : 0) +
+    servicesTotal;
+
+  return { totalPrice, nights };
+};
 
 /**
  * Create a booking
@@ -11,9 +41,13 @@ const emailService = require('./email.service');
  * @returns {Promise<Booking>}
  */
 const createBooking = async (userId, bookingBody) => {
+  const { totalPrice } = await calculateBookingTotal(bookingBody);
   const booking = await Booking.create({
     ...bookingBody,
     userId,
+    totalPrice,
+    status: 'pending',
+    paymentStatus: 'unpaid',
   });
   const populatedBooking = await booking.populate(['userId', 'tourId', 'hotelId', 'services']);
   
