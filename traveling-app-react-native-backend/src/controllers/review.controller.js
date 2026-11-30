@@ -25,12 +25,7 @@ const getReview = catchAsync(async (req, res) => {
 });
 
 const updateReview = catchAsync(async (req, res) => {
-  const review = await reviewService.updateReviewById(
-    req.params.reviewId,
-    req.user.id,
-    req.body,
-    req.user.role
-  );
+  const review = await reviewService.updateReviewById(req.params.reviewId, req.user.id, req.body, req.user.role);
   res.send(review);
 });
 

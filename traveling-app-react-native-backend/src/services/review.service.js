@@ -54,7 +54,7 @@ const updateReviewById = async (reviewId, userId, updateBody, userRole = 'user')
   if (!review) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Review not found');
   }
-  const reviewOwnerId = review.userId?._id || review.userId;
+  const reviewOwnerId = review.userId && review.userId._id ? review.userId._id : review.userId;
   if (userRole !== 'admin' && reviewOwnerId.toString() !== userId.toString()) {
     throw new ApiError(httpStatus.FORBIDDEN, 'You can only update your own reviews');
   }
@@ -74,7 +74,7 @@ const deleteReviewById = async (reviewId, userId, userRole = 'user') => {
   if (!review) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Review not found');
   }
-  const reviewOwnerId = review.userId?._id || review.userId;
+  const reviewOwnerId = review.userId && review.userId._id ? review.userId._id : review.userId;
   if (userRole !== 'admin' && reviewOwnerId.toString() !== userId.toString()) {
     throw new ApiError(httpStatus.FORBIDDEN, 'You can only delete your own reviews');
   }
