@@ -16,6 +16,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { getTourById, Tour } from '../services/tourService';
+import { getHotelById, Hotel } from '../services/hotelService';
 import { createBooking } from '../services/bookingService';
 import { getCurrentUser } from '../services/authService';
 import { getServiceById, Service, getServiceTypeIcon, getServiceTypeLabel } from '../services/serviceService';
@@ -28,6 +29,7 @@ export default function BookingFormScreen() {
   const servicesParam = params.services as string | undefined; // Comma-separated service IDs
 
   const [tour, setTour] = useState<Tour | null>(null);
+  const [hotel, setHotel] = useState<Hotel | null>(null);
   const [user, setUser] = useState<any>(null);
   const [selectedServices, setSelectedServices] = useState<Service[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -68,15 +70,17 @@ export default function BookingFormScreen() {
   const loadData = async () => {
     try {
       setIsLoading(true);
-      const [tourData, userData] = await Promise.all([
+      const [tourData, userData, hotelData] = await Promise.all([
         getTourById(tourId),
         getCurrentUser(),
+        hotelId ? getHotelById(hotelId) : Promise.resolve(null),
       ]);
       
       if (!isMountedRef.current) return;
       
       setTour(tourData);
       setUser(userData);
+      setHotel(hotelData);
 
       // Load selected services if provided
       if (servicesParam) {
@@ -214,14 +218,13 @@ export default function BookingFormScreen() {
       setIsSubmitting(true);
 
       // Calculate end date based on tour duration
-      const durationMatch = tour.duration.match(/(\d+)\s*ngày/);
-      const days = durationMatch ? parseInt(durationMatch[1]) : 1;
-      const endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + days - 1);
+      const endDate = getBookingEndDate();
 
-      // Calculate total price including services
+      // Calculate total price including hotel and services
       const servicesTotal = selectedServices.reduce((total, service) => total + service.price, 0);
-      const totalPrice = (tour.pricePerPerson * numberOfPeople) + servicesTotal;
+      const hotelNights = getHotelNights(endDate);
+      const hotelTotal = hotel ? hotel.pricePerNight * hotelNights : 0;
+      const totalPrice = (tour.pricePerPerson * numberOfPeople) + hotelTotal + servicesTotal;
 
       const bookingData = {
         tourId: tour.id,
@@ -271,6 +274,26 @@ export default function BookingFormScreen() {
     }).format(price);
   };
 
+  const getBookingEndDate = () => {
+    if (!tour) return new Date(startDate);
+
+    const durationMatch = tour.duration.match(/(\d+)\s*ngày/);
+    const days = durationMatch ? parseInt(durationMatch[1], 10) : 1;
+    const endDate = new Date(startDate);
+    endDate.setDate(endDate.getDate() + days - 1);
+    return endDate;
+  };
+
+  const getHotelNights = (endDate: Date) => {
+    if (!hotel) return 0;
+
+    const millisecondsPerDay = 24 * 60 * 60 * 1000;
+    return Math.max(
+      1,
+      Math.ceil((endDate.getTime() - startDate.getTime()) / millisecondsPerDay)
+    );
+  };
+
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
@@ -282,8 +305,12 @@ export default function BookingFormScreen() {
 
   if (!tour) return null;
 
+  const tourTotal = tour.pricePerPerson * numberOfPeople;
   const servicesTotal = selectedServices.reduce((total, service) => total + service.price, 0);
-  const totalPrice = (tour.pricePerPerson * numberOfPeople) + servicesTotal;
+  const bookingEndDate = getBookingEndDate();
+  const hotelNights = getHotelNights(bookingEndDate);
+  const hotelTotal = hotel ? hotel.pricePerNight * hotelNights : 0;
+  const totalPrice = (tour.pricePerPerson * numberOfPeople) + hotelTotal + servicesTotal;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -323,6 +350,12 @@ export default function BookingFormScreen() {
             <Text style={styles.summaryValue}>{numberOfPeople} người</Text>
           </View>
           <View style={styles.divider} />
+          {hotel && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Khách sạn ({hotelNights} đêm):</Text>
+              <Text style={styles.summaryValue}>{formatPrice(hotelTotal)}</Text>
+            </View>
+          )}
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabelBold}>Tổng tiền:</Text>
             <Text style={styles.summaryPriceValue}>{formatPrice(totalPrice)}</Text>
@@ -429,7 +462,9 @@ export default function BookingFormScreen() {
           </View>
 
           <Text style={styles.peopleNote}>
-            💡 Giá tour: {formatPrice(tour.pricePerPerson)} × {numberOfPeople} người = {formatPrice(totalPrice)}
+            💡 Giá tour: {formatPrice(tour.pricePerPerson)} × {numberOfPeople} người = {formatPrice(tourTotal)}
+            {hotel ? `\n🏨 Khách sạn: ${formatPrice(hotelTotal)} (${hotelNights} đêm)` : ''}
+            {servicesTotal > 0 ? `\n🎫 Dịch vụ: ${formatPrice(servicesTotal)}` : ''}
           </Text>
         </View>
 
