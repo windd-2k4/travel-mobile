@@ -22,7 +22,7 @@
     "expo-go": {
       "developmentClient": false,
       "distribution": "internal"
-    },
+    }
   },
   "submit": {
     "production": {}
