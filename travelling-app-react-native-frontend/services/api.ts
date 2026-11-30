@@ -16,6 +16,58 @@ const api = axios.create({
   timeout: 10000,
 });
 
+let refreshPromise: Promise<string | null> | null = null;
+
+const refreshAccessToken = async (): Promise<string | null> => {
+  const refreshToken = await AsyncStorage.getItem('refreshToken');
+  if (!refreshToken) return null;
+
+  const response = await axios.post(`${API_BASE_URL}/auth/refresh-tokens`, {
+    refreshToken,
+  });
+  const { access, refresh } = response.data.tokens || response.data;
+
+  if (!access?.token) return null;
+
+  await AsyncStorage.setItem('accessToken', access.token);
+  if (refresh?.token) {
+    await AsyncStorage.setItem('refreshToken', refresh.token);
+  }
+  return access.token;
+};
+
+const isAuthenticationRequest = (url?: string): boolean => {
+  if (!url) return false;
+  return [
+    '/auth/login',
+    '/auth/register',
+    '/auth/refresh-tokens',
+    '/auth/logout',
+    '/auth/forgot-password',
+    '/auth/reset-password',
+    '/auth/verify-email',
+  ].some((endpoint) => url.includes(endpoint));
+};
+
+const clearSessionAndRedirect = async () => {
+  await AsyncStorage.multiRemove(['accessToken', 'refreshToken', 'user']);
+  Alert.alert(
+    'Phiên đăng nhập hết hạn',
+    'Vui lòng đăng nhập lại để tiếp tục sử dụng.',
+    [
+      {
+        text: 'Bỏ qua',
+        style: 'cancel',
+        onPress: () => router.replace('/'),
+      },
+      {
+        text: 'Đăng nhập',
+        onPress: () => router.replace('/login'),
+      },
+    ]
+  );
+};
+
 // Interceptor để thêm token vào header
 api.interceptors.request.use(
   async (config) => {
@@ -35,37 +87,30 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    // Kiểm tra nếu lỗi 401 (Unauthorized)
-    if (error.response && error.response.status === 401) {
-      // Xóa token và user data
-      await AsyncStorage.removeItem('accessToken');
-      await AsyncStorage.removeItem('refreshToken');
-      await AsyncStorage.removeItem('user');
-      
-      // Hiển thị thông báo yêu cầu đăng nhập
-      Alert.alert(
-        'Phiên đăng nhập hết hạn',
-        'Vui lòng đăng nhập lại để tiếp tục sử dụng.',
-        [
-          {
-            text: 'Bỏ qua',
-            style: 'cancel',
-            onPress: () => {
-              // Chuyển về trang chủ chưa đăng nhập
-              router.replace('/');
-            }
-          },
-          {
-            text: 'Đăng nhập',
-            onPress: () => {
-              // Chuyển đến trang đăng nhập
-              router.replace('/login');
-            }
-          }
-        ]
-      );
+    const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
+    const isUnauthorized = error.response?.status === 401;
+
+    if (isUnauthorized && originalRequest && !originalRequest._retry && !isAuthenticationRequest(originalRequest.url)) {
+      originalRequest._retry = true;
+      try {
+        if (!refreshPromise) {
+          refreshPromise = refreshAccessToken().finally(() => {
+            refreshPromise = null;
+          });
+        }
+        const accessToken = await refreshPromise;
+        if (accessToken) {
+          originalRequest.headers = originalRequest.headers || {};
+          originalRequest.headers.Authorization = `Bearer ${accessToken}`;
+          return api(originalRequest);
+        }
+      } catch (refreshError) {
+        console.error('Unable to refresh access token:', refreshError);
+      }
+
+      await clearSessionAndRedirect();
     }
-    
+
     return Promise.reject(error);
   }
 );

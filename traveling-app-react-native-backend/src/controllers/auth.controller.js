@@ -15,6 +15,10 @@ const login = catchAsync(async (req, res) => {
   res.send({ user, tokens });
 });
 
+const getMe = catchAsync(async (req, res) => {
+  res.send(req.user);
+});
+
 const logout = catchAsync(async (req, res) => {
   await authService.logout(req.body.refreshToken);
   res.status(httpStatus.NO_CONTENT).send();
@@ -50,6 +54,7 @@ const verifyEmail = catchAsync(async (req, res) => {
 module.exports = {
   register,
   login,
+  getMe,
   logout,
   refreshTokens,
   forgotPassword,
