@@ -4,7 +4,10 @@ const { notificationService } = require('../services');
 const pick = require('../utils/pick');
 
 const createNotification = catchAsync(async (req, res) => {
-  const notification = await notificationService.createNotification(req.body);
+  const notification = await notificationService.createNotification({
+    ...req.body,
+    userId: req.user.id,
+  });
   res.status(httpStatus.CREATED).send(notification);
 });
 
@@ -17,12 +20,12 @@ const getNotifications = catchAsync(async (req, res) => {
 });
 
 const getNotification = catchAsync(async (req, res) => {
-  const notification = await notificationService.getNotificationById(req.params.notificationId);
+  const notification = await notificationService.getNotificationById(req.params.notificationId, req.user.id);
   res.send(notification);
 });
 
 const markAsRead = catchAsync(async (req, res) => {
-  const notification = await notificationService.markAsRead(req.params.notificationId);
+  const notification = await notificationService.markAsRead(req.params.notificationId, req.user.id);
   res.send(notification);
 });
 
@@ -32,7 +35,7 @@ const markAllAsRead = catchAsync(async (req, res) => {
 });
 
 const deleteNotification = catchAsync(async (req, res) => {
-  await notificationService.deleteNotification(req.params.notificationId);
+  await notificationService.deleteNotification(req.params.notificationId, req.user.id);
   res.status(httpStatus.NO_CONTENT).send();
 });
 

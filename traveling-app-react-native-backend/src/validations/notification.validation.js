@@ -3,7 +3,6 @@ const { objectId } = require('./custom.validation');
 
 const createNotification = {
   body: Joi.object().keys({
-    userId: Joi.string().custom(objectId).required(),
     type: Joi.string().valid('booking', 'system', 'service', 'promotion', 'reminder').required(),
     title: Joi.string().required(),
     message: Joi.string().required(),

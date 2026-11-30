@@ -27,8 +27,9 @@ const queryNotifications = async (filter, options) => {
  * @param {ObjectId} id
  * @returns {Promise<Notification>}
  */
-const getNotificationById = async (id) => {
-  return Notification.findById(id);
+const getNotificationById = async (id, userId) => {
+  const filter = userId ? { _id: id, userId } : { _id: id };
+  return Notification.findOne(filter);
 };
 
 /**
@@ -36,8 +37,8 @@ const getNotificationById = async (id) => {
  * @param {ObjectId} notificationId
  * @returns {Promise<Notification>}
  */
-const markAsRead = async (notificationId) => {
-  const notification = await getNotificationById(notificationId);
+const markAsRead = async (notificationId, userId) => {
+  const notification = await getNotificationById(notificationId, userId);
   if (!notification) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Notification not found');
   }
@@ -60,8 +61,8 @@ const markAllAsRead = async (userId) => {
  * @param {ObjectId} notificationId
  * @returns {Promise<Notification>}
  */
-const deleteNotification = async (notificationId) => {
-  const notification = await getNotificationById(notificationId);
+const deleteNotification = async (notificationId, userId) => {
+  const notification = await getNotificationById(notificationId, userId);
   if (!notification) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Notification not found');
   }

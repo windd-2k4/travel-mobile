@@ -48,13 +48,10 @@ module.exports = router;
  *           schema:
  *             type: object
  *             required:
- *               - userId
  *               - type
  *               - title
  *               - message
  *             properties:
- *               userId:
- *                 type: string
  *               type:
  *                 type: string
  *                 enum: [booking, system, service, promotion, reminder]
