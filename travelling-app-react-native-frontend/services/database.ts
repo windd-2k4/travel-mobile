@@ -1,7 +1,60 @@
 import * as SQLite from 'expo-sqlite';
 
-// Mở database
-const db = SQLite.openDatabaseSync('travelApp.db');
+// Web SQLite must be opened asynchronously. Opening it synchronously during
+// module evaluation can time out while the WebAssembly worker is starting.
+let databasePromise: ReturnType<typeof SQLite.openDatabaseAsync> | null = null;
+let schemaPromise: Promise<Awaited<ReturnType<typeof SQLite.openDatabaseAsync>>> | null = null;
+
+export const getDatabase = () => {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync('travelApp.db');
+  }
+  return databasePromise;
+};
+
+const ensureDatabase = async () => {
+  if (!schemaPromise) {
+    schemaPromise = getDatabase().then(async (db) => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS tours_cache (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          ttl INTEGER NOT NULL DEFAULT 300000
+        );
+
+        CREATE TABLE IF NOT EXISTS bookings_cache (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          ttl INTEGER NOT NULL DEFAULT 60000
+        );
+
+        CREATE TABLE IF NOT EXISTS notifications_cache (
+          id TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          ttl INTEGER NOT NULL DEFAULT 30000
+        );
+
+        CREATE TABLE IF NOT EXISTS generic_cache (
+          cache_key TEXT PRIMARY KEY,
+          data TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          ttl INTEGER NOT NULL DEFAULT 300000
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_tours_timestamp ON tours_cache(timestamp);
+        CREATE INDEX IF NOT EXISTS idx_bookings_timestamp ON bookings_cache(timestamp);
+        CREATE INDEX IF NOT EXISTS idx_notifications_timestamp ON notifications_cache(timestamp);
+        CREATE INDEX IF NOT EXISTS idx_generic_timestamp ON generic_cache(timestamp);
+      `);
+      return db;
+    });
+  }
+
+  return schemaPromise;
+};
 
 // Interface cho cache metadata
 export interface CacheMetadata {
@@ -13,54 +66,7 @@ export interface CacheMetadata {
 // Khởi tạo database schema
 export const initDatabase = async () => {
   try {
-    // Tạo bảng tours cache
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS tours_cache (
-        id TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        timestamp INTEGER NOT NULL,
-        ttl INTEGER NOT NULL DEFAULT 300000
-      );
-    `);
-
-    // Tạo bảng bookings cache
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS bookings_cache (
-        id TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        timestamp INTEGER NOT NULL,
-        ttl INTEGER NOT NULL DEFAULT 60000
-      );
-    `);
-
-    // Tạo bảng notifications cache
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS notifications_cache (
-        id TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        timestamp INTEGER NOT NULL,
-        ttl INTEGER NOT NULL DEFAULT 30000
-      );
-    `);
-
-    // Tạo bảng generic cache cho các queries khác
-    await db.execAsync(`
-      CREATE TABLE IF NOT EXISTS generic_cache (
-        cache_key TEXT PRIMARY KEY,
-        data TEXT NOT NULL,
-        timestamp INTEGER NOT NULL,
-        ttl INTEGER NOT NULL DEFAULT 300000
-      );
-    `);
-
-    // Tạo index để query nhanh hơn
-    await db.execAsync(`
-      CREATE INDEX IF NOT EXISTS idx_tours_timestamp ON tours_cache(timestamp);
-      CREATE INDEX IF NOT EXISTS idx_bookings_timestamp ON bookings_cache(timestamp);
-      CREATE INDEX IF NOT EXISTS idx_notifications_timestamp ON notifications_cache(timestamp);
-      CREATE INDEX IF NOT EXISTS idx_generic_timestamp ON generic_cache(timestamp);
-    `);
-
+    await ensureDatabase();
     console.log('✅ Database initialized successfully');
   } catch (error) {
     console.error('❌ Error initializing database:', error);
@@ -78,6 +84,7 @@ export const CacheDB = {
     ttl: number = 300000 // Default 5 phút
   ): Promise<void> {
     try {
+      const db = await ensureDatabase();
       const jsonData = JSON.stringify(data);
       const timestamp = Date.now();
 
@@ -96,6 +103,7 @@ export const CacheDB = {
     key: string
   ): Promise<{ data: T; isStale: boolean } | null> {
     try {
+      const db = await ensureDatabase();
       const keyColumn = table === 'generic_cache' ? 'cache_key' : 'id';
       const result = await db.getFirstAsync<{ data: string; timestamp: number; ttl: number }>(
         `SELECT data, timestamp, ttl FROM ${table} WHERE ${keyColumn} = ?`,
@@ -126,6 +134,7 @@ export const CacheDB = {
     key: string
   ): Promise<void> {
     try {
+      const db = await ensureDatabase();
       const keyColumn = table === 'generic_cache' ? 'cache_key' : 'id';
       await db.runAsync(`DELETE FROM ${table} WHERE ${keyColumn} = ?`, [key]);
     } catch (error) {
@@ -138,6 +147,7 @@ export const CacheDB = {
     table: 'tours_cache' | 'bookings_cache' | 'notifications_cache' | 'generic_cache'
   ): Promise<void> {
     try {
+      const db = await ensureDatabase();
       const now = Date.now();
       await db.runAsync(`DELETE FROM ${table} WHERE (${now} - timestamp) > ttl * 2`);
     } catch (error) {
@@ -150,6 +160,7 @@ export const CacheDB = {
     table: 'tours_cache' | 'bookings_cache' | 'notifications_cache' | 'generic_cache'
   ): Promise<void> {
     try {
+      const db = await ensureDatabase();
       await db.runAsync(`DELETE FROM ${table}`);
     } catch (error) {
       console.error(`Error clearing cache from ${table}:`, error);
@@ -159,6 +170,7 @@ export const CacheDB = {
   // Xóa toàn bộ database (sử dụng khi logout hoặc reset app)
   async clearAll(): Promise<void> {
     try {
+      const db = await ensureDatabase();
       await db.runAsync('DELETE FROM tours_cache');
       await db.runAsync('DELETE FROM bookings_cache');
       await db.runAsync('DELETE FROM notifications_cache');
@@ -170,4 +182,4 @@ export const CacheDB = {
   },
 };
 
-export default db;
+export default getDatabase;
