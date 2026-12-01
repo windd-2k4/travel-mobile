@@ -65,3 +65,52 @@ Frontend dùng Expo/TypeScript; chạy `npx tsc --noEmit` sau khi cài dependenc
 ## Cấu hình production
 
 Không commit `.env`. Trước khi triển khai, thay `JWT_SECRET`, cấu hình SMTP nếu cần gửi email, đặt `EXPO_PUBLIC_API_URL` trỏ đến API HTTPS và dùng MongoDB có xác thực.
+
+## Chatbot du lịch Tripi (Gemini)
+
+Nút **Hỏi Tripi** xuất hiện ở góc dưới màn hình khách hàng, trên web và mobile. Khung chat hỗ trợ thu gọn/phóng to (web), câu hỏi gợi ý, gửi bằng Enter trên web (Shift+Enter để xuống dòng), thử gửi lại, chat mới và thẻ mở chi tiết tour. Lịch sử chỉ giữ trong bộ nhớ khi ứng dụng đang mở; không lưu hội thoại vào MongoDB.
+
+Trong `traveling-app-react-native-backend/.env`, điền key lấy từ [Google AI Studio](https://aistudio.google.com/apikey):
+
+```dotenv
+GEMINI_API_KEY=your-key-here
+GEMINI_MODEL=gemini-2.5-flash
+CHAT_TIMEOUT_MS=25000
+```
+
+Không đặt key trong frontend hoặc biến `EXPO_PUBLIC_*`. Chỉ nhập key vào `.env` cục bộ, không commit. Có thể đổi `GEMINI_MODEL` theo model được tài khoản Gemini của bạn hỗ trợ.
+
+Áp dụng cấu hình Docker (lệnh `restart` đơn thuần không nạp lại environment của Compose):
+
+```powershell
+cd D:\Travel\Travell-App\traveling-app-react-native-backend
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --force-recreate node-app
+```
+
+Nếu chạy backend trực tiếp, khởi động lại `npm run dev`. Frontend dùng `EXPO_PUBLIC_API_URL` sẵn có:
+
+```powershell
+cd D:\Travel\Travell-App\travelling-app-react-native-frontend
+npm run web
+```
+
+Kiểm tra chế độ chatbot:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/v1/chat/status
+```
+
+`mode: gemini` nghĩa là đã cấu hình key (chưa xác nhận key hợp lệ). Gửi tin nhắn tại `POST /v1/chat/messages` với `{ "message": "Tư vấn tour Đà Nẵng", "history": [] }` để kiểm tra thực tế: câu trả lời có `mode: gemini` mới xác nhận gọi Gemini thành công. Khi thiếu key hoặc nhà cung cấp lỗi/hết hạn mức, trả `mode: catalog` cùng thông báo rõ ràng và gợi ý từ dữ liệu tour, không giả làm câu trả lời AI.
+
+Backend gửi nội dung chat cùng dữ liệu danh mục tour/khách sạn/dịch vụ công khai tới Gemini; không đọc booking, tài khoản hoặc thanh toán. Mỗi request đọc tối đa 200 tour mới nhất, đưa tối đa 30 tour phù hợp và 20 khách sạn/20 dịch vụ vào ngữ cảnh. Chế độ danh mục lọc theo điểm đến có trong dữ liệu và ngân sách/người, không thay thế tư vấn ngôn ngữ tự nhiên của Gemini. Với danh mục lớn hơn, cần bổ sung tìm kiếm hoặc truy xuất chuyên dụng.
+
+API chat công khai cho khách chưa đăng nhập, giới hạn 20 tin nhắn/15 phút/IP, 2.000 ký tự/tin và 12 lượt lịch sử. Khi triển khai nhiều replica, cần dùng kho rate limit dùng chung; cấu hình proxy tin cậy theo hạ tầng nếu đặt sau reverse proxy. Chatbot chỉ tư vấn, không thực hiện đặt chỗ/thanh toán.
+
+Kiểm tra riêng tính năng:
+
+```powershell
+cd traveling-app-react-native-backend
+npm test -- --runTestsByPath tests/unit/services/chat.service.test.js
+```
+
+Tích hợp sử dụng [Gemini GenerateContent REST API](https://ai.google.dev/api/generate-content), có timeout và lọc ID tour trả về theo danh mục thật.
