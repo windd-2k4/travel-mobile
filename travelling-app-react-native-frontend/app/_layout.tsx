@@ -3,6 +3,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useEffect } from 'react';
 import { initDatabase } from '../services/database';
 import { CacheService } from '../services/cacheService';
+import TravelChatbot from '../components/TravelChatbot';
 
 export default function RootLayout() {
   // Khởi tạo database khi app start
@@ -89,6 +90,7 @@ export default function RootLayout() {
         }}
       />
     </Stack>
+    <TravelChatbot />
     </SafeAreaProvider>
   );
 }
