@@ -9,10 +9,12 @@ const serviceRoute = require('./service.route');
 const notificationRoute = require('./notification.route');
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
+const chatRoute = require('./chat.route');
 
 const router = express.Router();
 
 const defaultRoutes = [
+  { path: '/chat', route: chatRoute },
   {
     path: '/auth',
     route: authRoute,

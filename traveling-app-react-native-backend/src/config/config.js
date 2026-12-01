@@ -23,6 +23,11 @@ const envVarsSchema = Joi.object()
     SMTP_USERNAME: Joi.string().allow('').description('username for email server'),
     SMTP_PASSWORD: Joi.string().allow('').description('password for email server'),
     EMAIL_FROM: Joi.string().allow('').description('the from field in the emails sent by the app'),
+    GEMINI_API_KEY: Joi.string().allow('').default(''),
+    GEMINI_MODEL: Joi.string()
+      .pattern(/^[a-zA-Z0-9._-]+$/)
+      .default('gemini-2.5-flash'),
+    CHAT_TIMEOUT_MS: Joi.number().integer().min(1000).max(60000).default(25000),
   })
   .unknown();
 
@@ -35,6 +40,11 @@ if (error) {
 module.exports = {
   env: envVars.NODE_ENV,
   port: envVars.PORT,
+  chat: {
+    apiKey: envVars.GEMINI_API_KEY,
+    model: envVars.GEMINI_MODEL,
+    timeoutMs: envVars.CHAT_TIMEOUT_MS,
+  },
   mongoose: {
     url: envVars.MONGODB_URL + (envVars.NODE_ENV === 'test' ? '-test' : ''),
     options: {
