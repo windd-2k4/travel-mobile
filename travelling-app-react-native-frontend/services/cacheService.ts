@@ -43,7 +43,12 @@ export const CacheService = {
 
       const freshData = await fetchFn();
 
-      await CacheDB.set(table, cacheKey, freshData, ttl);
+      // Cache is optional: a locked/unavailable web SQLite file must not discard API data.
+      try {
+        await CacheDB.set(table, cacheKey, freshData, ttl);
+      } catch (cacheError) {
+        console.warn(`Unable to persist cache for ${cacheKey}; using API data.`);
+      }
       return freshData;
     } catch (error) {
       const cached = await CacheDB.get<T>(table, cacheKey);
@@ -66,7 +71,11 @@ export const CacheService = {
   ): Promise<void> {
     try {
       const freshData = await fetchFn();
-      await CacheDB.set(table, cacheKey, freshData, ttl);
+      try {
+        await CacheDB.set(table, cacheKey, freshData, ttl);
+      } catch (cacheError) {
+        console.warn(`Unable to persist cache for ${cacheKey}; using API data.`);
+      }
       if (onUpdate) {
         onUpdate(freshData);
       }
