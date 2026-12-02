@@ -10,17 +10,21 @@ const createTour = catchAsync(async (req, res) => {
 });
 
 const getTours = catchAsync(async (req, res) => {
-  const filter = pick(req.query, ['destination', 'name']);
+  const filter = pick(req.query, [
+    'query',
+    'destination',
+    'name',
+    'category',
+    'minPrice',
+    'maxPrice',
+    'minDuration',
+    'maxDuration',
+    'minRating',
+    'date',
+    'people',
+    'availableOnly',
+  ]);
   const options = pick(req.query, ['sortBy', 'limit', 'page']);
-  
-  // Support price filtering in main getTours endpoint
-  if (req.query.minPrice || req.query.maxPrice) {
-    const priceFilter = {};
-    if (req.query.minPrice) priceFilter.$gte = Number(req.query.minPrice);
-    if (req.query.maxPrice) priceFilter.$lte = Number(req.query.maxPrice);
-    filter.pricePerPerson = priceFilter;
-  }
-  
   const result = await tourService.queryTours(filter, options);
   res.send(result);
 });
@@ -44,7 +48,19 @@ const deleteTour = catchAsync(async (req, res) => {
 });
 
 const searchTours = catchAsync(async (req, res) => {
-  const filter = pick(req.query, ['destination', 'minPrice', 'maxPrice', 'duration']);
+  const filter = pick(req.query, [
+    'query',
+    'destination',
+    'category',
+    'minPrice',
+    'maxPrice',
+    'minDuration',
+    'maxDuration',
+    'minRating',
+    'date',
+    'people',
+    'availableOnly',
+  ]);
   const options = pick(req.query, ['sortBy', 'limit', 'page']);
   const result = await tourService.searchTours(filter, options);
   res.send(result);
