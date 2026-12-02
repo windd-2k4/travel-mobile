@@ -10,11 +10,22 @@ export interface Booking {
   hotelId?: string | any;
   services?: string[] | any[];
   numberOfPeople: number;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  notes?: string;
   startDate: string;
   endDate: string;
   totalPrice: number;
   status: 'pending' | 'confirmed' | 'cancelled' | 'completed';
   paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  departureId?: string;
+  statusHistory?: Array<{
+    status: Booking['status'];
+    changedAt: string;
+    changedBy?: string | any;
+    note?: string;
+  }>;
   createdAt: string;
   updatedAt: string;
   tour?: any;
@@ -27,9 +38,13 @@ export interface CreateBookingData {
   hotelId?: string;
   services?: string[];
   numberOfPeople: number;
+  contactName?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  notes?: string;
   startDate: string;
-  endDate: string;
-  totalPrice: number;
+  endDate?: string;
+  totalPrice?: number;
 }
 
 export interface GetBookingsParams {

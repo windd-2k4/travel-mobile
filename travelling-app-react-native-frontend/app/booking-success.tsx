@@ -1,0 +1,13 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { travelColors, travelShadow } from '../components/customer/CustomerUi';
+
+export default function BookingSuccessScreen() {
+  const router = useRouter();
+  const { bookingId } = useLocalSearchParams<{ bookingId: string }>();
+  return <SafeAreaView style={s.safe}><View style={s.card}><View style={s.check}><Ionicons name="checkmark" size={42} color="white" /></View><Text style={s.title}>Đã gửi yêu cầu đặt tour</Text><Text style={s.message}>Đơn của bạn đang chờ xác nhận. Chúng tôi sẽ gửi thông báo khi trạng thái thay đổi.</Text><View style={s.status}><Ionicons name="time-outline" size={20} color="#D97706" /><View><Text style={s.statusTitle}>Chờ xác nhận · Chưa thanh toán</Text><Text style={s.code}>Mã đơn #{bookingId?.slice(-8).toUpperCase()}</Text></View></View><Pressable onPress={() => router.replace({ pathname: '/booking-detail', params: { id: bookingId } })} style={s.primary}><Text style={s.primaryText}>Xem chi tiết đơn</Text><Ionicons name="arrow-forward" color="white" size={18} /></Pressable><Pressable onPress={() => router.replace('/(tabs)')} style={s.secondary}><Text style={s.secondaryText}>Về trang chủ</Text></Pressable></View></SafeAreaView>;
+}
+
+const s = StyleSheet.create({ safe: { flex: 1, backgroundColor: travelColors.canvas, justifyContent: 'center', padding: 20 }, card: { backgroundColor: 'white', borderRadius: 28, padding: 24, alignItems: 'center', borderWidth: 1, borderColor: travelColors.line, ...travelShadow }, check: { width: 82, height: 82, borderRadius: 41, backgroundColor: travelColors.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 22 }, title: { color: travelColors.ink, fontSize: 24, fontWeight: '800', textAlign: 'center' }, message: { color: travelColors.muted, fontSize: 14, lineHeight: 22, textAlign: 'center', marginTop: 10 }, status: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF8E8', borderRadius: 18, padding: 15, marginVertical: 22 }, statusTitle: { color: '#92400E', fontSize: 13, fontWeight: '800' }, code: { color: travelColors.muted, fontSize: 11, marginTop: 4 }, primary: { width: '100%', minHeight: 54, borderRadius: 17, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: travelColors.primary }, primaryText: { color: 'white', fontWeight: '800' }, secondary: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 8 }, secondaryText: { color: travelColors.primary, fontWeight: '700' } });

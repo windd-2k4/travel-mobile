@@ -226,7 +226,12 @@ export default function BookingsScreen() {
               console.log('🎫 Booking:', booking.id, 'Tour type:', typeof booking.tourId, 'Tour:', tour);
               
               return (
-              <View key={booking.id || booking._id} style={styles.bookingCard}>
+              <TouchableOpacity
+                key={booking.id || booking._id}
+                activeOpacity={0.82}
+                style={styles.bookingCard}
+                onPress={() => router.push({ pathname: '/booking-detail', params: { id: booking.id || booking._id || '' } })}
+              >
                 <View style={styles.bookingThumbnail}>
                   {tour?.images?.[0] ? (
                     <Image 
@@ -271,7 +276,7 @@ export default function BookingsScreen() {
                     </TouchableOpacity>
                   )}
                 </View>
-              </View>
+              </TouchableOpacity>
               );
             })
           ) : (

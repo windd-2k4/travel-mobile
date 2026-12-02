@@ -1,1182 +1,129 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-  Platform,
-  Modal,
-} from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import DateTimePicker from '@react-native-community/datetimepicker';
-import { StatusBar } from 'expo-status-bar';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { getTourById, Tour } from '../services/tourService';
-import { getHotelById, Hotel } from '../services/hotelService';
 import { createBooking } from '../services/bookingService';
 import { getCurrentUser } from '../services/authService';
-import { getServiceById, Service, getServiceTypeIcon, getServiceTypeLabel } from '../services/serviceService';
+import { getServices, Service } from '../services/serviceService';
+import { Hotel } from '../services/hotelService';
+import { getTourById, Tour, TourDeparture } from '../services/tourService';
+import { formatDate, formatMoney } from '../services/formatters';
+import { StatePanel, travelColors, travelShadow } from '../components/customer/CustomerUi';
+
+const STEPS = ['Chuyến đi', 'Tiện ích', 'Xác nhận'];
 
 export default function BookingFormScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams();
-  const tourId = params.tourId as string;
-  const hotelId = params.hotelId as string | undefined; // Optional hotelId
-  const servicesParam = params.services as string | undefined; // Comma-separated service IDs
-
+  const params = useLocalSearchParams<{ tourId: string; hotelId?: string; services?: string }>();
+  const [step, setStep] = useState(0);
   const [tour, setTour] = useState<Tour | null>(null);
-  const [hotel, setHotel] = useState<Hotel | null>(null);
-  const [user, setUser] = useState<any>(null);
-  const [selectedServices, setSelectedServices] = useState<Service[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [bookingId, setBookingId] = useState('');
-  
-  // Use useRef for isMounted to avoid closure issues
-  const isMountedRef = React.useRef(true);
-
-  // Form fields  
-  const [startDate, setStartDate] = useState(new Date());
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [numberOfPeople, setNumberOfPeople] = useState(1);
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [notes, setNotes] = useState('');
-
-  // Error states for validation
-  const [errors, setErrors] = useState({
-    fullName: '',
-    email: '',
-    phone: '',
-    address: '',
-  });
+  const [services, setServices] = useState<Service[]>([]);
+  const [departure, setDeparture] = useState<TourDeparture | null>(null);
+  const [people, setPeople] = useState(1);
+  const [hotelId, setHotelId] = useState<string | undefined>(params.hotelId);
+  const [serviceIds, setServiceIds] = useState<string[]>(params.services?.split(',').filter(Boolean) || []);
+  const [contact, setContact] = useState({ name: '', email: '', phone: '', note: '' });
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    isMountedRef.current = true;
-    loadData();
-    
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
+    let mounted = true;
+    Promise.all([getTourById(params.tourId), getServices({ limit: 50 }), getCurrentUser()])
+      .then(([tourData, serviceData, user]) => {
+        if (!mounted) return;
+        setTour(tourData);
+        setServices(serviceData.results);
+        setDeparture(tourData.nextDeparture || tourData.departures?.find((item) => item.availableSeats > 0) || null);
+        setContact((current) => ({ ...current, name: user?.name || '', email: user?.email || '', phone: user?.phone || '' }));
+      })
+      .catch((cause) => mounted && setError(cause.response?.data?.message || 'Không thể tải thông tin đặt tour.'))
+      .finally(() => mounted && setLoading(false));
+    return () => { mounted = false; };
+  }, [params.tourId]);
 
-  const loadData = async () => {
-    try {
-      setIsLoading(true);
-      const [tourData, userData, hotelData] = await Promise.all([
-        getTourById(tourId),
-        getCurrentUser(),
-        hotelId ? getHotelById(hotelId) : Promise.resolve(null),
-      ]);
-      
-      if (!isMountedRef.current) return;
-      
-      setTour(tourData);
-      setUser(userData);
-      setHotel(hotelData);
+  const hotels = useMemo(() => (tour?.hotels || []).filter((item): item is Hotel => typeof item === 'object'), [tour]);
+  const hotel = hotels.find((item) => item.id === hotelId);
+  const extras = services.filter((item) => serviceIds.includes(item.id));
+  const nights = departure ? Math.max(1, Math.ceil((new Date(departure.endDate).getTime() - new Date(departure.startDate).getTime()) / 86400000)) : 0;
+  const total = (tour?.pricePerPerson || 0) * people + (hotel?.pricePerNight || 0) * nights + extras.reduce((sum, item) => sum + item.price, 0);
 
-      // Load selected services if provided
-      if (servicesParam) {
-        const serviceIds = servicesParam.split(',').filter(id => id.trim());
-        const servicesData = await Promise.all(
-          serviceIds.map(id => getServiceById(id))
-        );
-        if (isMountedRef.current) {
-          setSelectedServices(servicesData.filter(Boolean) as Service[]);
-        }
-      }
-      
-      // Check if user is not logged in
-      if (!userData) {
-        Alert.alert(
-          'Chưa đăng nhập',
-          'Bạn cần đăng nhập để đặt tour. Vui lòng đăng nhập trước.',
-          [
-            {
-              text: 'Đăng nhập',
-              onPress: () => {
-                if (isMountedRef.current) {
-                  router.replace('/(tabs)/profile');
-                }
-              },
-            },
-            {
-              text: 'Quay lại',
-              onPress: () => {
-                if (isMountedRef.current) {
-                  router.back();
-                }
-              },
-              style: 'cancel',
-            },
-          ]
-        );
-        return;
-      }
-      
-      // Pre-fill user info
-      if (userData && isMountedRef.current) {
-        setFullName(userData.name || '');
-        setEmail(userData.email || '');
-      }
-    } catch (error) {
-      if (isMountedRef.current) {
-        Alert.alert('Lỗi', 'Không thể tải thông tin', [
-          {
-            text: 'OK',
-            onPress: () => {
-              if (isMountedRef.current) {
-                router.back();
-              }
-            },
-          },
-        ]);
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setIsLoading(false);
-      }
-    }
-  };
-
-  const validateForm = () => {
-    const newErrors = {
-      fullName: '',
-      email: '',
-      phone: '',
-      address: '',
-    };
-
-    let isValid = true;
-
-    // Validate fullName
-    if (!fullName.trim()) {
-      newErrors.fullName = 'Vui lòng nhập họ và tên của bạn';
-      isValid = false;
-    } else if (fullName.trim().length < 3) {
-      newErrors.fullName = 'Họ tên phải có ít nhất 3 ký tự';
-      isValid = false;
-    }
-
-    // Validate email
-    if (!email.trim()) {
-      newErrors.email = 'Vui lòng nhập địa chỉ email';
-      isValid = false;
-    } else if (!email.includes('@') || !email.includes('.')) {
-      newErrors.email = 'Vui lòng nhập đúng định dạng email (ví dụ: example@email.com)';
-      isValid = false;
-    }
-
-    // Address is optional but show message if empty
-    if (!address.trim()) {
-      newErrors.address = 'Nên nhập địa chỉ để chúng tôi liên hệ tốt hơn';
-      // Don't set isValid = false because address is optional
-    }
-
-    setErrors(newErrors);
-    return isValid;
-  };
-
-  const clearError = (field: keyof typeof errors) => {
-    setErrors(prev => ({ ...prev, [field]: '' }));
-  };
-
-  const handleSubmit = async () => {
-    if (!validateForm() || !tour) return;
-
-    if (!user) {
-      Alert.alert(
-        'Chưa đăng nhập',
-        'Vui lòng đăng nhập để đặt tour',
-        [
-          {
-            text: 'Đăng nhập',
-            onPress: () => router.push('/(tabs)/profile'),
-          },
-          {
-            text: 'Hủy',
-            style: 'cancel',
-          },
-        ]
-      );
+  const submit = async () => {
+    if (!tour || !departure) return;
+    if (!contact.name.trim() || !contact.email.includes('@') || contact.phone.trim().length < 9) {
+      setError('Vui lòng nhập đủ họ tên, email và số điện thoại hợp lệ.');
       return;
     }
-
-    if (!tour.id || tour.id.length !== 24) {
-      Alert.alert('Lỗi', 'Tour ID không hợp lệ. Vui lòng thử lại sau.');
-      return;
-    }
-
     try {
-      setIsSubmitting(true);
-
-      // Calculate end date based on tour duration
-      const endDate = getBookingEndDate();
-
-      // Calculate total price including hotel and services
-      const servicesTotal = selectedServices.reduce((total, service) => total + service.price, 0);
-      const hotelNights = getHotelNights(endDate);
-      const hotelTotal = hotel ? hotel.pricePerNight * hotelNights : 0;
-      const totalPrice = (tour.pricePerPerson * numberOfPeople) + hotelTotal + servicesTotal;
-
-      const bookingData = {
-        tourId: tour.id,
-        ...(hotelId && { hotelId }), // Add hotelId if exists
-        ...(selectedServices.length > 0 && { services: selectedServices.map(s => s.id) }), // Add services if selected
-        numberOfPeople,
-        startDate: startDate.toISOString(),
-        endDate: endDate.toISOString(),
-        totalPrice,
-      };
-      
-      const result = await createBooking(bookingData);
-
-      if (!isMountedRef.current) return;
-
-      // Set booking ID and show success modal
-      setBookingId(result.id || 'N/A');
-      setShowSuccessModal(true);
-      setIsSubmitting(false);
-    } catch (error: any) {
-      if (!isMountedRef.current) return;
-      
-      let errorMessage = 'Không thể đặt tour. Vui lòng thử lại.';
-      
-      if (error.response?.data?.message) {
-        errorMessage = error.response.data.message;
-      } else if (error.response?.status === 401) {
-        errorMessage = 'Vui lòng đăng nhập để đặt tour';
-      } else if (error.response?.status === 400) {
-        errorMessage = 'Thông tin đặt tour không hợp lệ. Vui lòng kiểm tra lại.';
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-      
-      Alert.alert('Lỗi', errorMessage);
-    } finally {
-      if (isMountedRef.current) {
-        setIsSubmitting(false);
-      }
-    }
+      setSubmitting(true); setError('');
+      const booking = await createBooking({
+        tourId: tour.id, hotelId, services: serviceIds, numberOfPeople: people,
+        startDate: departure.startDate, endDate: departure.endDate,
+        contactName: contact.name.trim(), contactEmail: contact.email.trim(),
+        contactPhone: contact.phone.trim(), notes: contact.note.trim(),
+      });
+      router.replace({ pathname: '/booking-success', params: { bookingId: booking.id || booking._id || '' } });
+    } catch (cause: any) {
+      setError(cause.response?.data?.message || 'Không thể tạo đơn. Lịch có thể vừa hết chỗ.');
+    } finally { setSubmitting(false); }
   };
 
-  const formatPrice = (price: number): string => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(price);
+  const next = () => {
+    setError('');
+    if (step === 0 && !departure) return setError('Tour chưa có lịch khởi hành còn chỗ.');
+    if (step === 2) return void submit();
+    setStep(step + 1);
   };
 
-  const getBookingEndDate = () => {
-    if (!tour) return new Date(startDate);
+  if (loading) return <SafeAreaView style={s.center}><ActivityIndicator color={travelColors.primary} /><Text style={s.muted}>Đang chuẩn bị chuyến đi…</Text></SafeAreaView>;
+  if (!tour) return <SafeAreaView style={s.safe}><StatePanel icon="cloud-offline-outline" title="Không mở được tour" message={error || 'Tour không tồn tại.'} actionLabel="Quay lại" onAction={() => router.back()} /></SafeAreaView>;
 
-    const durationMatch = tour.duration.match(/(\d+)\s*ngày/);
-    const days = durationMatch ? parseInt(durationMatch[1], 10) : 1;
-    const endDate = new Date(startDate);
-    endDate.setDate(endDate.getDate() + days - 1);
-    return endDate;
-  };
-
-  const getHotelNights = (endDate: Date) => {
-    if (!hotel) return 0;
-
-    const millisecondsPerDay = 24 * 60 * 60 * 1000;
-    return Math.max(
-      1,
-      Math.ceil((endDate.getTime() - startDate.getTime()) / millisecondsPerDay)
-    );
-  };
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={styles.loadingText}>Đang tải...</Text>
-      </View>
-    );
-  }
-
-  if (!tour) return null;
-
-  const tourTotal = tour.pricePerPerson * numberOfPeople;
-  const servicesTotal = selectedServices.reduce((total, service) => total + service.price, 0);
-  const bookingEndDate = getBookingEndDate();
-  const hotelNights = getHotelNights(bookingEndDate);
-  const hotelTotal = hotel ? hotel.pricePerNight * hotelNights : 0;
-  const totalPrice = (tour.pricePerPerson * numberOfPeople) + hotelTotal + servicesTotal;
-
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar style="dark" />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Text style={styles.backButtonText}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Thông tin đặt tour</Text>
-        <View style={styles.placeholder} />
-      </View>
-
-      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Tour Summary */}
-        <View style={styles.summaryCard}>
-          <Text style={styles.summaryTitle}>📋 Thông tin tour</Text>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Tên tour:</Text>
-            <Text style={styles.summaryValue} numberOfLines={2}>{tour.name}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Điểm đến:</Text>
-            <Text style={styles.summaryValue}>{tour.destination}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Thời gian:</Text>
-            <Text style={styles.summaryValue}>{tour.duration}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Ngày khởi hành:</Text>
-            <Text style={styles.summaryValue}>{startDate.toLocaleDateString('vi-VN')}</Text>
-          </View>
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabel}>Số người:</Text>
-            <Text style={styles.summaryValue}>{numberOfPeople} người</Text>
-          </View>
-          <View style={styles.divider} />
-          {hotel && (
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Khách sạn ({hotelNights} đêm):</Text>
-              <Text style={styles.summaryValue}>{formatPrice(hotelTotal)}</Text>
-            </View>
-          )}
-          <View style={styles.summaryRow}>
-            <Text style={styles.summaryLabelBold}>Tổng tiền:</Text>
-            <Text style={styles.summaryPriceValue}>{formatPrice(totalPrice)}</Text>
-          </View>
-        </View>
-
-        {/* Selected Services */}
-        {selectedServices.length > 0 && (
-          <View style={styles.servicesCard}>
-            <Text style={styles.servicesTitle}>🎫 Dịch vụ đã chọn ({selectedServices.length})</Text>
-            {selectedServices.map((service) => (
-              <View key={service.id} style={styles.serviceItem}>
-                <View style={styles.serviceHeader}>
-                  <View style={styles.serviceIconBox}>
-                    <Text style={styles.serviceIcon}>{getServiceTypeIcon(service.type)}</Text>
-                  </View>
-                  <View style={styles.serviceInfoContent}>
-                    <View style={styles.serviceNameRow}>
-                      <Text style={styles.serviceName}>{service.name}</Text>
-                      <View style={styles.serviceTypeBadge}>
-                        <Text style={styles.serviceTypeBadgeText}>
-                          {getServiceTypeLabel(service.type)}
-                        </Text>
-                      </View>
-                    </View>
-                    {service.description && (
-                      <Text style={styles.serviceDescription} numberOfLines={2}>
-                        {service.description}
-                      </Text>
-                    )}
-                    <Text style={styles.servicePrice}>{formatPrice(service.price)}</Text>
-                  </View>
-                </View>
-              </View>
-            ))}
-            <View style={styles.serviceDivider} />
-            <View style={styles.serviceTotalRow}>
-              <Text style={styles.serviceTotalLabel}>Tổng tiền dịch vụ:</Text>
-              <Text style={styles.serviceTotalValue}>{formatPrice(servicesTotal)}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Date Picker Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📅 Chọn ngày khởi hành</Text>
-          
-          <TouchableOpacity 
-            style={styles.datePickerButton}
-            onPress={() => setShowDatePicker(true)}
-            disabled={isSubmitting}
-          >
-            <Text style={styles.datePickerButtonText}>
-              {startDate.toLocaleDateString('vi-VN', { 
-                weekday: 'long', 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric' 
-              })}
-            </Text>
-          </TouchableOpacity>
-
-          {showDatePicker && (
-            <DateTimePicker
-              value={startDate}
-              mode="date"
-              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-              onChange={(event, selectedDate) => {
-                setShowDatePicker(Platform.OS === 'ios');
-                if (selectedDate) {
-                  setStartDate(selectedDate);
-                }
-              }}
-              minimumDate={new Date()}
-            />
-          )}
-        </View>
-
-        {/* Number of People Selector */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>👥 Số lượng người</Text>
-          
-          <View style={styles.peopleSelector}>
-            <TouchableOpacity 
-              style={[styles.peopleButton, numberOfPeople <= 1 && styles.peopleButtonDisabled]}
-              onPress={() => setNumberOfPeople(Math.max(1, numberOfPeople - 1))}
-              disabled={numberOfPeople <= 1 || isSubmitting}
-            >
-              <Text style={styles.peopleButtonText}>−</Text>
-            </TouchableOpacity>
-            
-            <View style={styles.peopleCountContainer}>
-              <Text style={styles.peopleCount}>{numberOfPeople}</Text>
-              <Text style={styles.peopleLabel}>người</Text>
-            </View>
-            
-            <TouchableOpacity 
-              style={[styles.peopleButton, numberOfPeople >= 20 && styles.peopleButtonDisabled]}
-              onPress={() => setNumberOfPeople(Math.min(20, numberOfPeople + 1))}
-              disabled={numberOfPeople >= 20 || isSubmitting}
-            >
-              <Text style={styles.peopleButtonText}>+</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.peopleNote}>
-            💡 Giá tour: {formatPrice(tour.pricePerPerson)} × {numberOfPeople} người = {formatPrice(tourTotal)}
-            {hotel ? `\n🏨 Khách sạn: ${formatPrice(hotelTotal)} (${hotelNights} đêm)` : ''}
-            {servicesTotal > 0 ? `\n🎫 Dịch vụ: ${formatPrice(servicesTotal)}` : ''}
-          </Text>
-        </View>
-
-        {/* Contact Information */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>👤 Thông tin liên hệ</Text>
-          
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Họ và tên <Text style={styles.required}>*</Text></Text>
-            <TextInput
-              style={[styles.input, errors.fullName && styles.inputError]}
-              placeholder="Nhập họ tên đầy đủ"
-              value={fullName}
-              onChangeText={(text) => {
-                setFullName(text);
-                if (errors.fullName) clearError('fullName');
-              }}
-              editable={!isSubmitting}
-            />
-            {errors.fullName ? (
-              <View style={styles.errorContainer}>
-                <Text style={styles.errorIcon}>⚠️</Text>
-                <Text style={styles.errorText}>{errors.fullName}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Email <Text style={styles.required}>*</Text></Text>
-            <TextInput
-              style={[styles.input, errors.email && styles.inputError]}
-              placeholder="example@email.com"
-              value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                if (errors.email) clearError('email');
-              }}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              editable={!isSubmitting}
-            />
-            {errors.email ? (
-              <View style={styles.errorContainer}>
-                <Text style={styles.errorIcon}>⚠️</Text>
-                <Text style={styles.errorText}>{errors.email}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Địa chỉ</Text>
-            <TextInput
-              style={[styles.input, errors.address && styles.inputWarning]}
-              placeholder="Nhập địa chỉ của bạn"
-              value={address}
-              onChangeText={(text) => {
-                setAddress(text);
-                if (errors.address) clearError('address');
-              }}
-              editable={!isSubmitting}
-            />
-            {errors.address ? (
-              <View style={styles.warningContainer}>
-                <Text style={styles.warningIcon}>💡</Text>
-                <Text style={styles.warningText}>{errors.address}</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Ghi chú</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="Yêu cầu đặc biệt, câu hỏi..."
-              value={notes}
-              onChangeText={setNotes}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-              editable={!isSubmitting}
-            />
-          </View>
-        </View>
-
-        {/* Terms */}
-        <View style={styles.termsContainer}>
-          <Text style={styles.termsIcon}>ℹ️</Text>
-          <Text style={styles.termsText}>
-            Bằng việc tiếp tục, bạn đồng ý với{' '}
-            <Text style={styles.termsLink}>Điều khoản dịch vụ</Text> và{' '}
-            <Text style={styles.termsLink}>Chính sách bảo mật</Text> của chúng tôi
-          </Text>
-        </View>
-      </ScrollView>
-
-      {/* Bottom Bar */}
-      <View style={styles.bottomBar}>
-        <View style={styles.bottomPrice}>
-          <Text style={styles.bottomPriceLabel}>Tổng thanh toán</Text>
-          <Text style={styles.bottomPriceValue}>{formatPrice(totalPrice)}</Text>
-        </View>
-        <TouchableOpacity
-          style={[styles.submitButton, isSubmitting && styles.submitButtonDisabled]}
-          onPress={handleSubmit}
-          disabled={isSubmitting}
-        >
-          {isSubmitting ? (
-            <ActivityIndicator color="#fff" size="small" />
-          ) : (
-            <Text style={styles.submitButtonText}>Xác nhận đặt tour</Text>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Success Modal */}
-      <Modal
-        visible={showSuccessModal}
-        animationType="fade"
-        transparent={true}
-        onRequestClose={() => {
-          setShowSuccessModal(false);
-          router.replace('/(tabs)/bookings');
-        }}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
-            {/* Success Icon */}
-            <View style={styles.successIconContainer}>
-              <Text style={styles.successIcon}>✓</Text>
-            </View>
-
-            {/* Title */}
-            <Text style={styles.modalTitle}>Đặt tour thành công!</Text>
-            
-            {/* Message */}
-            <Text style={styles.modalMessage}>
-              Chúc mừng! Booking của bạn đã được tạo thành công.
-            </Text>
-
-            {/* Booking Details */}
-            <View style={styles.bookingDetails}>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>📋 Mã đặt tour:</Text>
-                <Text style={styles.detailValue}>{bookingId}</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>⏳ Trạng thái:</Text>
-                <Text style={styles.detailValuePending}>Đang chờ xác nhận</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>🎫 Tour:</Text>
-                <Text style={styles.detailValue} numberOfLines={2}>{tour?.name}</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>👥 Số người:</Text>
-                <Text style={styles.detailValue}>{numberOfPeople} người</Text>
-              </View>
-            </View>
-
-            {/* Info Note */}
-            <View style={styles.infoNote}>
-              <Text style={styles.infoNoteText}>
-                ℹ️ Bạn có thể xem chi tiết đặt tour trong mục "Tour đã đặt"
-              </Text>
-            </View>
-
-            {/* Action Button */}
-            <TouchableOpacity
-              style={styles.modalButton}
-              onPress={() => {
-                setShowSuccessModal(false);
-                router.replace('/(tabs)/bookings');
-              }}
-            >
-              <Text style={styles.modalButtonText}>Xem tour đã đặt</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </SafeAreaView>
-  );
+  return <SafeAreaView style={s.safe} edges={['top', 'left', 'right']}>
+    <View style={s.header}><Pressable accessibilityLabel="Quay lại" onPress={() => step ? setStep(step - 1) : router.back()} style={s.icon}><Ionicons name="arrow-back" size={22} color={travelColors.ink} /></Pressable><View><Text style={s.title}>Đặt tour</Text><Text style={s.muted}>Bước {step + 1} / 3 · {STEPS[step]}</Text></View></View>
+    <View style={s.progress}>{STEPS.map((label, index) => <View key={label} style={s.progressItem}><View style={[s.dot, index <= step && s.dotActive]}>{index < step ? <Ionicons name="checkmark" color="white" size={14} /> : <Text style={[s.dotText, index <= step && s.white]}>{index + 1}</Text>}</View><Text style={[s.progressText, index === step && s.activeText]}>{label}</Text></View>)}</View>
+    <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+      {step === 0 && <>
+        <View style={s.tourCard}>{tour.images?.[0] && <Image source={{ uri: tour.images[0] }} style={s.tourImage} />}<View style={s.flex}><Text style={s.tourName}>{tour.name}</Text><Text style={s.muted}>{tour.destination} · {tour.duration}</Text><Text style={s.price}>{formatMoney(tour.pricePerPerson)}/khách</Text></View></View>
+        <Heading icon="calendar-outline" text="Chọn lịch khởi hành" />
+        {tour.departures?.filter((item) => item.availableSeats > 0 && new Date(item.startDate) >= new Date()).map((item) => { const id = item.id || item._id; const active = (departure?.id || departure?._id) === id; return <Choice key={id} active={active} icon={active ? 'radio-button-on' : 'radio-button-off'} onPress={() => { setDeparture(item); setPeople(Math.min(people, item.availableSeats)); }} title={`${formatDate(item.startDate)} – ${formatDate(item.endDate)}`} caption={`Còn ${item.availableSeats} chỗ`} />; })}
+        <Heading icon="people-outline" text="Số hành khách" />
+        <View style={s.counter}><Pressable accessibilityLabel="Giảm số khách" onPress={() => setPeople(Math.max(1, people - 1))} style={s.counterButton}><Ionicons name="remove" size={22} color={travelColors.primary} /></Pressable><View><Text style={s.counterValue}>{people}</Text><Text style={s.muted}>khách</Text></View><Pressable accessibilityLabel="Tăng số khách" onPress={() => setPeople(Math.min(departure?.availableSeats || 1, people + 1))} style={s.counterButton}><Ionicons name="add" size={22} color={travelColors.primary} /></Pressable></View>
+      </>}
+      {step === 1 && <>
+        <Heading icon="bed-outline" text="Khách sạn · không bắt buộc" />
+        <Choice active={!hotelId} icon={!hotelId ? 'radio-button-on' : 'radio-button-off'} onPress={() => setHotelId(undefined)} title="Không thêm khách sạn" />
+        {hotels.map((item) => <Choice key={item.id} active={hotelId === item.id} icon={hotelId === item.id ? 'radio-button-on' : 'radio-button-off'} onPress={() => setHotelId(item.id)} title={item.name} caption={`${formatMoney(item.pricePerNight)}/đêm · ${item.rating}/5`} />)}
+        <Heading icon="sparkles-outline" text="Dịch vụ bổ sung" />
+        {services.map((item) => { const active = serviceIds.includes(item.id); return <Choice key={item.id} active={active} icon={active ? 'checkbox' : 'square-outline'} onPress={() => setServiceIds((ids) => active ? ids.filter((id) => id !== item.id) : [...ids, item.id])} title={item.name} caption={formatMoney(item.price)} />; })}
+      </>}
+      {step === 2 && <>
+        <Heading icon="person-outline" text="Thông tin liên hệ" />
+        <Field label="Họ và tên" value={contact.name} onChangeText={(name) => setContact({ ...contact, name })} />
+        <Field label="Email" value={contact.email} onChangeText={(email) => setContact({ ...contact, email })} keyboardType="email-address" />
+        <Field label="Số điện thoại" value={contact.phone} onChangeText={(phone) => setContact({ ...contact, phone })} keyboardType="phone-pad" />
+        <Field label="Ghi chú (không bắt buộc)" value={contact.note} onChangeText={(note) => setContact({ ...contact, note })} multiline />
+        <View style={s.summary}><Text style={s.summaryTitle}>Tóm tắt đơn</Text><Row label="Tour" value={tour.name} /><Row label="Khởi hành" value={departure ? formatDate(departure.startDate) : '—'} /><Row label="Hành khách" value={`${people} người`} /><Row label="Khách sạn" value={hotel?.name || 'Không chọn'} /><Row label="Dịch vụ" value={extras.length ? `${extras.length} dịch vụ` : 'Không chọn'} /><View style={s.line} /><Row label="Tạm tính" value={formatMoney(total)} strong /><Text style={s.note}>Tổng tiền cuối cùng được máy chủ kiểm tra và tính lại.</Text></View>
+      </>}
+      {!!error && <View accessibilityRole="alert" style={s.error}><Ionicons name="alert-circle-outline" color={travelColors.danger} size={20} /><Text style={s.errorText}>{error}</Text></View>}
+    </ScrollView>
+    <View style={s.footer}>{step > 0 && <Pressable onPress={() => setStep(step - 1)} style={s.back}><Text style={s.backText}>Quay lại</Text></Pressable>}<Pressable disabled={submitting} onPress={next} style={[s.next, submitting && s.disabled]}>{submitting ? <ActivityIndicator color="white" /> : <><Text style={s.nextText}>{step === 2 ? 'Xác nhận đặt tour' : 'Tiếp tục'}</Text><Ionicons name="arrow-forward" color="white" size={18} /></>}</Pressable></View>
+  </SafeAreaView>;
 }
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#f8f9fa',
-  },
-  container: {
-    flex: 1,
-    backgroundColor: '#f8f9fa',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f8f9fa',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#666',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#fff',
-    paddingTop: 16,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backButtonText: {
-    fontSize: 28,
-    color: '#2196F3',
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-  },
-  placeholder: {
-    width: 40,
-  },
-  content: {
-    flex: 1,
-  },
-  summaryCard: {
-    backgroundColor: '#fff',
-    margin: 16,
-    padding: 16,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  summaryTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-    marginBottom: 16,
-  },
-  summaryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  summaryLabel: {
-    fontSize: 14,
-    color: '#666',
-    flex: 1,
-  },
-  summaryValue: {
-    fontSize: 14,
-    color: '#1a1a1a',
-    fontWeight: '500',
-    flex: 1,
-    textAlign: 'right',
-  },
-  summaryLabelBold: {
-    fontSize: 16,
-    color: '#1a1a1a',
-    fontWeight: 'bold',
-  },
-  summaryPriceValue: {
-    fontSize: 18,
-    color: '#2196F3',
-    fontWeight: 'bold',
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#E0E0E0',
-    marginVertical: 12,
-  },
-  servicesCard: {
-    backgroundColor: '#fff',
-    marginHorizontal: 16,
-    marginBottom: 16,
-    padding: 16,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  servicesTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-    marginBottom: 12,
-  },
-  serviceItem: {
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F0F0',
-  },
-  serviceHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  serviceIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: '#F0F8FF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  serviceIcon: {
-    fontSize: 24,
-  },
-  serviceInfoContent: {
-    flex: 1,
-  },
-  serviceNameRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  serviceName: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1a1a1a',
-    flex: 1,
-    marginRight: 8,
-  },
-  serviceTypeBadge: {
-    backgroundColor: '#E3F2FD',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
-  serviceTypeBadgeText: {
-    fontSize: 9,
-    color: '#2196F3',
-    fontWeight: '600',
-    textTransform: 'uppercase',
-  },
-  serviceDescription: {
-    fontSize: 13,
-    color: '#666',
-    marginBottom: 6,
-  },
-  servicePrice: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#4CAF50',
-  },
-  serviceInfo: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  serviceDivider: {
-    height: 1,
-    backgroundColor: '#E0E0E0',
-    marginTop: 8,
-    marginBottom: 12,
-  },
-  serviceTotalRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  serviceTotalLabel: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-  },
-  serviceTotalValue: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#2196F3',
-  },
-  section: {
-    backgroundColor: '#fff',
-    marginHorizontal: 16,
-    marginBottom: 16,
-    padding: 16,
-    borderRadius: 16,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-    marginBottom: 16,
-  },
-  datePickerButton: {
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  datePickerButtonText: {
-    fontSize: 15,
-    color: '#1a1a1a',
-    textAlign: 'center',
-    fontWeight: '500',
-  },
-  peopleSelector: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 12,
-  },
-  peopleButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 24,
-    backgroundColor: '#2196F3',
-    justifyContent: 'center',
-    alignItems: 'center'
-  },
-  peopleButtonDisabled: {
-    backgroundColor: '#B0B0B0',
-    shadowOpacity: 0,
-  },
-  peopleButtonText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  peopleCountContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginHorizontal: 32,
-    minWidth: 80,
-  },
-  peopleCount: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-  },
-  peopleLabel: {
-    fontSize: 14,
-    color: '#666',
-    marginTop: 4,
-  },
-  peopleNote: {
-    fontSize: 13,
-    color: '#666',
-    textAlign: 'center',
-    backgroundColor: '#E3F2FD',
-    padding: 12,
-    borderRadius: 12,
-  },
-  inputGroup: {
-    marginBottom: 16,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 8,
-  },
-  required: {
-    color: '#FF3B30',
-  },
-  input: {
-    backgroundColor: '#F5F5F5',
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 15,
-    color: '#333',
-  },
-  inputError: {
-    borderColor: '#FF3B30',
-    borderWidth: 2,
-    backgroundColor: '#FFF5F5',
-  },
-  inputWarning: {
-    borderColor: '#FF9800',
-    borderWidth: 1,
-    backgroundColor: '#FFFBF0',
-  },
-  errorContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    paddingHorizontal: 4,
-  },
-  errorIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  errorText: {
-    fontSize: 13,
-    color: '#FF3B30',
-    flex: 1,
-    lineHeight: 18,
-  },
-  warningContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    paddingHorizontal: 4,
-  },
-  warningIcon: {
-    fontSize: 14,
-    marginRight: 6,
-  },
-  warningText: {
-    fontSize: 13,
-    color: '#FF9800',
-    flex: 1,
-    lineHeight: 18,
-    fontStyle: 'italic',
-  },
-  textArea: {
-    height: 100,
-    paddingTop: 12,
-  },
-  termsContainer: {
-    flexDirection: 'row',
-    backgroundColor: '#FFF3CD',
-    marginHorizontal: 16,
-    marginBottom: 16,
-    padding: 12,
-    borderRadius: 12,
-    borderLeftWidth: 4,
-    borderLeftColor: '#FF9800',
-  },
-  termsIcon: {
-    fontSize: 16,
-    marginRight: 8,
-  },
-  termsText: {
-    flex: 1,
-    fontSize: 12,
-    color: '#856404',
-    lineHeight: 18,
-  },
-  termsLink: {
-    color: '#2196F3',
-    fontWeight: '600',
-  },
-  bottomBar: {
-    backgroundColor: '#fff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#E0E0E0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 10,
-  },
-  bottomPrice: {
-    marginBottom: 12,
-  },
-  bottomPriceLabel: {
-    fontSize: 13,
-    color: '#666',
-    marginBottom: 4,
-  },
-  bottomPriceValue: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#2196F3',
-  },
-  submitButton: {
-    backgroundColor: '#2196F3',
-    paddingVertical: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  submitButtonDisabled: {
-    backgroundColor: '#999',
-    shadowOpacity: 0,
-  },
-  submitButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  // Success Modal Styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContainer: {
-    backgroundColor: '#fff',
-    borderRadius: 24,
-    padding: 30,
-    width: '100%',
-    maxWidth: 400,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.3,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  successIconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#4CAF50',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  successIcon: {
-    fontSize: 50,
-    color: '#fff',
-    fontWeight: 'bold',
-  },
-  modalTitle: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#1a1a1a',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  modalMessage: {
-    fontSize: 15,
-    color: '#666',
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 22,
-  },
-  bookingDetails: {
-    width: '100%',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 20,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  detailLabel: {
-    fontSize: 14,
-    color: '#666',
-    flex: 1,
-  },
-  detailValue: {
-    fontSize: 14,
-    color: '#1a1a1a',
-    fontWeight: '600',
-    flex: 1,
-    textAlign: 'right',
-  },
-  detailValuePending: {
-    fontSize: 14,
-    color: '#FF9800',
-    fontWeight: '600',
-    flex: 1,
-    textAlign: 'right',
-  },
-  infoNote: {
-    backgroundColor: '#E3F2FD',
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 24,
-    width: '100%',
-  },
-  infoNoteText: {
-    fontSize: 13,
-    color: '#1976D2',
-    textAlign: 'center',
-    lineHeight: 20,
-  },
-  modalButton: {
-    backgroundColor: '#2196F3',
-    paddingVertical: 16,
-    paddingHorizontal: 32,
-    borderRadius: 12,
-    width: '100%',
-    alignItems: 'center',
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  modalButtonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
+function Heading({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: string }) { return <View style={s.heading}><Ionicons name={icon} size={21} color={travelColors.primary} /><Text style={s.headingText}>{text}</Text></View>; }
+function Choice({ active, icon, onPress, title, caption }: { active: boolean; icon: keyof typeof Ionicons.glyphMap; onPress: () => void; title: string; caption?: string }) { return <Pressable onPress={onPress} style={[s.choice, active && s.choiceActive]}><Ionicons name={icon} size={21} color={travelColors.primary} /><View style={s.flex}><Text style={s.choiceTitle}>{title}</Text>{caption && <Text style={s.muted}>{caption}</Text>}</View></Pressable>; }
+function Field({ label, ...props }: React.ComponentProps<typeof TextInput> & { label: string }) { return <View style={s.field}><Text style={s.label}>{label}</Text><TextInput {...props} placeholderTextColor="#8A9B95" style={[s.input, props.multiline && s.multiline]} /></View>; }
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) { return <View style={s.row}><Text style={s.muted}>{label}</Text><Text style={[s.rowValue, strong && s.total]} numberOfLines={2}>{value}</Text></View>; }
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: travelColors.canvas }, center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: travelColors.canvas }, flex: { flex: 1 }, white: { color: 'white' }, disabled: { opacity: .55 }, activeText: { color: travelColors.primary },
+  header: { minHeight: 68, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: 'white', borderBottomWidth: 1, borderColor: travelColors.line }, icon: { width: 44, height: 44, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: travelColors.soft }, title: { fontSize: 20, fontWeight: '800', color: travelColors.ink }, muted: { color: travelColors.muted, fontSize: 12, lineHeight: 18 },
+  progress: { flexDirection: 'row', paddingHorizontal: 20, paddingVertical: 12, backgroundColor: 'white' }, progressItem: { flex: 1, alignItems: 'center', gap: 5 }, dot: { width: 26, height: 26, borderRadius: 13, backgroundColor: '#E3ECE8', alignItems: 'center', justifyContent: 'center' }, dotActive: { backgroundColor: travelColors.primary }, dotText: { fontSize: 12, fontWeight: '800', color: travelColors.muted }, progressText: { fontSize: 10, color: travelColors.muted, fontWeight: '700' },
+  content: { padding: 16, paddingBottom: 30, gap: 12 }, tourCard: { flexDirection: 'row', gap: 12, padding: 12, borderRadius: 20, backgroundColor: 'white', borderWidth: 1, borderColor: travelColors.line, ...travelShadow }, tourImage: { width: 88, height: 88, borderRadius: 15 }, tourName: { color: travelColors.ink, fontSize: 16, lineHeight: 21, fontWeight: '800' }, price: { color: travelColors.primary, fontSize: 14, fontWeight: '800', marginTop: 8 },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 8 }, headingText: { color: travelColors.ink, fontSize: 16, fontWeight: '800' }, choice: { minHeight: 58, borderRadius: 17, padding: 13, backgroundColor: 'white', borderWidth: 1, borderColor: travelColors.line, flexDirection: 'row', alignItems: 'center', gap: 10 }, choiceActive: { borderColor: travelColors.primary, backgroundColor: travelColors.soft }, choiceTitle: { color: travelColors.ink, fontSize: 14, fontWeight: '700' },
+  counter: { minHeight: 78, borderRadius: 20, backgroundColor: 'white', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, borderWidth: 1, borderColor: travelColors.line }, counterButton: { width: 44, height: 44, borderRadius: 15, backgroundColor: travelColors.soft, alignItems: 'center', justifyContent: 'center' }, counterValue: { color: travelColors.ink, fontSize: 24, fontWeight: '800', textAlign: 'center' },
+  field: { gap: 6 }, label: { color: travelColors.ink, fontSize: 12, fontWeight: '700' }, input: { minHeight: 50, borderRadius: 15, borderWidth: 1, borderColor: travelColors.line, backgroundColor: 'white', paddingHorizontal: 14, paddingVertical: 12, color: travelColors.ink, fontSize: 15 }, multiline: { minHeight: 88, textAlignVertical: 'top' },
+  summary: { marginTop: 8, borderRadius: 22, backgroundColor: 'white', padding: 16, borderWidth: 1, borderColor: travelColors.line, gap: 12, ...travelShadow }, summaryTitle: { color: travelColors.ink, fontSize: 17, fontWeight: '800' }, row: { flexDirection: 'row', justifyContent: 'space-between', gap: 18 }, rowValue: { flex: 1, textAlign: 'right', color: travelColors.ink, fontSize: 13, fontWeight: '700' }, total: { color: travelColors.primary, fontSize: 19 }, line: { height: 1, backgroundColor: travelColors.line }, note: { color: travelColors.muted, fontSize: 10, lineHeight: 15 },
+  error: { flexDirection: 'row', gap: 8, borderRadius: 15, padding: 12, backgroundColor: '#FFF0ED' }, errorText: { flex: 1, color: travelColors.danger, fontSize: 13, lineHeight: 19 }, footer: { flexDirection: 'row', gap: 10, padding: 14, paddingBottom: 18, backgroundColor: 'white', borderTopWidth: 1, borderColor: travelColors.line }, back: { minHeight: 52, paddingHorizontal: 22, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: travelColors.soft }, backText: { color: travelColors.primary, fontWeight: '800' }, next: { flex: 1, minHeight: 52, borderRadius: 17, backgroundColor: travelColors.primary, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }, nextText: { color: 'white', fontWeight: '800' },
 });

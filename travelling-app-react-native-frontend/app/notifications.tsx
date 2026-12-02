@@ -126,11 +126,11 @@ export default function NotificationsScreen() {
     } else {
       // User navigation
       if (notification.relatedType === 'booking' && notification.relatedId) {
-        router.push('/(tabs)/bookings');
+        router.push({ pathname: '/booking-detail', params: { id: notification.relatedId } });
       } else if (notification.relatedType === 'service' && notification.relatedId) {
         router.push('/(tabs)/services');
       } else if (notification.relatedType === 'tour' && notification.relatedId) {
-        router.push('/(tabs)');
+        router.push({ pathname: '/tour-detail', params: { id: notification.relatedId } });
       }
     }
   };
@@ -255,7 +255,7 @@ export default function NotificationsScreen() {
                 !notification.isRead && styles.unreadCard,
               ]}
               activeOpacity={0.7}
-              // onPress={() => handleNotificationPress(notification)}
+              onPress={() => handleNotificationPress(notification)}
               onLongPress={() => confirmDeleteNotification(notification.id)}
             >
               <View
