@@ -1,6 +1,6 @@
 # Admin dashboard
 
-Trang `/admin` dùng Expo React Native hiện có, không thêm thư viện giao diện hoặc biểu đồ. Mobile có giao diện riêng trong `MobileAdminDashboard.tsx`: header gọn, hàng đợi xử lý ưu tiên, thẻ tiền thanh toán, chỉ số ngắn gọn, thao tác nhanh, danh sách đơn dạng thẻ và thanh điều hướng dưới với mục quản lý mở dạng bottom sheet. Biểu đồ nằm trong phần mở rộng. Nội dung cuộn độc lập với header và thanh điều hướng, có safe area và kéo để làm mới.
+Trang `/admin` dùng Expo React Native hiện có. Mobile có giao diện riêng trong `MobileAdminDashboard.tsx`: nền núi xanh mint, thẻ doanh thu có khinh khí cầu, bóng đổ xanh mềm, bộ lọc dạng viên, hàng đợi xử lý ưu tiên, dải bốn chỉ số, biểu đồ đường và thao tác nhanh. Thanh điều hướng nổi phía dưới mở mục quản lý bằng bottom sheet. Nội dung cuộn độc lập với header và thanh điều hướng, có safe area và kéo để làm mới.
 
 Native luôn dùng bố cục mobile. Trên web, viewport rộng dưới 1.000px **hoặc cạnh ngắn dưới 600px** dùng bố cục mobile, để điện thoại xoay ngang không bị nhận thành desktop. Landscape thu gọn header/thanh điều hướng và xếp tiền thanh toán với chỉ số cạnh nhau. Bản desktop giữ menu cạnh trái khi có đủ không gian. Dùng `useWindowDimensions` để phản hồi ngay khi xoay máy.
 
@@ -19,6 +19,14 @@ Native luôn dùng bố cục mobile. Trên web, viewport rộng dưới 1.000px
 API mới: `GET /v1/admin/dashboard?period=30|90|all`. Yêu cầu JWT có cả quyền `getUsers` và `manageBookings` (vai trò admin). Dữ liệu tổng hợp trong MongoDB, không tải 1.000 booking và 100 review về thiết bị để cộng như trước. Không đổi schema hay dữ liệu hiện tại.
 
 ## Thiết kế
+
+### Dashboard mobile theo mẫu mint
+
+Hai ảnh nền do người dùng cung cấp được lưu trong frontend tại `assets/admin/mint-mountains.png` và `assets/admin/emerald-balloon.png`. Chỉ dùng làm trang trí; chữ, số liệu, nút và biểu đồ đều là component thực. Không cần tải ảnh nền qua mạng. Lớp phủ gradient giữ độ rõ cho chữ trắng trên thẻ doanh thu. Bóng đổ có màu xanh, trạng thái nhấn thu nhẹ, vùng chạm điều hướng tối thiểu 44px.
+
+`BookingTrendChart.tsx` dùng `react-native-svg` 15.12.1 do Expo SDK 54 chọn, hỗ trợ Android, iOS và web. Bộ lọc 30/90 ngày hiển thị số đơn theo ngày Việt Nam trong cửa sổ thời gian đã chọn, gồm cả hai ngày biên có thể chỉ được tính một phần. Mốc không có đơn được điền 0. “Tất cả” hiển thị xu hướng 6 tháng gần nhất, ghi rõ phạm vi ngay trên biểu đồ; tổng trong biểu đồ có thể khác tổng đơn toàn thời gian. Đếm tất cả trạng thái, gồm cả đơn hủy. Có nút trước/sau để xem từng mốc và nhãn đọc màn hình. Không dựng số liệu hoặc tỷ lệ tăng trưởng minh họa.
+
+API bổ sung `bookingTrend` và `trendScope`; không đổi schema và không cần migration. Frontend tương thích API cũ bằng cách ẩn biểu đồ khi thiếu chuỗi dữ liệu. Cần khởi động lại backend để thấy biểu đồ mới.
 
 Nền sáng, navy cho điều hướng, teal cho tác vụ/chỉ số chính; màu trạng thái đi cùng chữ. Icon thống nhất Ionicons. Số liệu dùng tabular numbers. Có loading skeleton, lỗi và nút thử lại, trạng thái rỗng, làm mới, xác nhận đăng xuất. Các đường dẫn tới màn hình quản lý hiện có được giữ; đợt này thiết kế lại trang tổng quan, không thay toàn bộ màn hình CRUD.
 
