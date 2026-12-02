@@ -27,10 +27,10 @@ import { colors as C } from "./dashboardStyles";
 import {
   formatDate,
   money,
-  compactMoney,
   statusColors,
   statusLabels,
 } from "./DashboardCharts";
+import MobileRevenueChart from "./MobileRevenueChart";
 
 type Icon = keyof typeof Ionicons.glyphMap;
 type Props = {
@@ -120,67 +120,6 @@ function Touch({
     >
       {children}
     </Pressable>
-  );
-}
-
-function MobileRevenueChart({ months }: { months: DashboardData["monthly"] }) {
-  const max = Math.max(
-    1,
-    ...months.map((month) => Math.max(month.booked, month.paid))
-  );
-  return (
-    <View style={{ gap: 16, marginBottom: 20 }}>
-      <View style={m.row}>
-        <View style={[m.statusDot, { backgroundColor: "#CBD9D5" }]} />
-        <Text style={m.caption}>Giá trị tour</Text>
-        <View style={[m.statusDot, { backgroundColor: C.teal }]} />
-        <Text style={m.caption}>Đã thanh toán</Text>
-      </View>
-      {months.map((month) => (
-        <View
-          key={month.key}
-          accessible
-          accessibilityLabel={`Tháng ${month.key}, giá trị đặt tour ${money(
-            month.booked
-          )}, đã thanh toán ${money(month.paid)}`}
-          style={{ gap: 6 }}
-        >
-          <View style={m.between}>
-            <Text style={m.bookingMeta}>
-              {month.key.split("-").reverse().join("/")}
-            </Text>
-            <Text style={m.statusCount}>{compactMoney(month.paid)}</Text>
-          </View>
-          <View
-            style={{
-              height: 6,
-              backgroundColor: "#F0F4F2",
-              borderRadius: 4,
-              overflow: "hidden",
-            }}
-          >
-            <View
-              style={{
-                width: `${(month.booked / max) * 100}%`,
-                height: 6,
-                backgroundColor: "#CBD9D5",
-                borderRadius: 4,
-              }}
-            />
-            <View
-              style={{
-                position: "absolute",
-                width: `${(month.paid / max) * 100}%`,
-                height: 6,
-                backgroundColor: C.teal,
-                borderRadius: 4,
-              }}
-            />
-          </View>
-          <Text style={m.caption}>Giá trị tour: {money(month.booked)}</Text>
-        </View>
-      ))}
-    </View>
   );
 }
 
