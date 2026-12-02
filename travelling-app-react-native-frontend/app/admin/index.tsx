@@ -1,1088 +1,1009 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
   ActivityIndicator,
+  Image,
   Modal,
-  Platform,
+  Pressable,
   RefreshControl,
-  Dimensions,
-  Animated,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
-import { getCurrentUser, logout } from '../../services/authService';
-import { getUsers } from '../../services/userService';
-import { getTours } from '../../services/tourService';
-import { getHotels } from '../../services/hotelService';
-import { getServices } from '../../services/serviceService';
-import { getAllBookings } from '../../services/bookingService';
-import { getReviews } from '../../services/reviewService';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+  ScrollView,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+import { useFocusEffect, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import axios from "axios";
+import { getCurrentUser, logout } from "../../services/authService";
+import {
+  DashboardData,
+  DashboardPeriod,
+  getDashboard,
+} from "../../services/dashboardService";
+import {
+  colors as C,
+  styles as s,
+} from "../../components/admin/dashboardStyles";
+import {
+  RevenueChart,
+  StatusChart,
+  statusLabels,
+  statusColors,
+  money,
+  compactMoney,
+  formatDate,
+} from "../../components/admin/DashboardCharts";
 
-const { width } = Dimensions.get('window');
-
-// Custom Toast Component
-const Toast = ({ visible, message, type, onHide }: any) => {
-  const translateY = React.useRef(new Animated.Value(-100)).current;
-
-  React.useEffect(() => {
-    if (visible) {
-      Animated.sequence([
-        Animated.spring(translateY, {
-          toValue: 0,
-          useNativeDriver: true,
-          tension: 50,
-          friction: 8,
-        }),
-        Animated.delay(2500),
-        Animated.timing(translateY, {
-          toValue: -100,
-          duration: 300,
-          useNativeDriver: true,
-        }),
-      ]).start(() => onHide());
-    }
-  }, [visible]);
-
-  if (!visible) return null;
-
-  const colors = type === 'success' 
-    ? (['#4CAF50', '#45a049'] as const)
-    : type === 'error'
-    ? (['#FF3B30', '#E53935'] as const)
-    : (['#2196F3', '#1976D2'] as const);
-
-  return (
-    <Animated.View 
-      style={[
-        styles.toastContainer,
-        { transform: [{ translateY }] }
-      ]}
-    >
-      <LinearGradient colors={colors} style={styles.toastGradient}>
-        <Text style={styles.toastIcon}>
-          {type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ'}
-        </Text>
-        <Text style={styles.toastText}>{message}</Text>
-      </LinearGradient>
-    </Animated.View>
-  );
-};
-
-// Custom Confirmation Modal
-const ConfirmModal = ({ visible, title, message, onConfirm, onCancel }: any) => {
-  const scaleValue = React.useRef(new Animated.Value(0)).current;
-
-  React.useEffect(() => {
-    if (visible) {
-      Animated.spring(scaleValue, {
-        toValue: 1,
-        useNativeDriver: true,
-        tension: 50,
-        friction: 7,
-      }).start();
-    } else {
-      scaleValue.setValue(0);
-    }
-  }, [visible]);
-
-  return (
-    <Modal
-      transparent
-      visible={visible}
-      animationType="fade"
-      onRequestClose={onCancel}
-    >
-      <View style={styles.modalOverlay}>
-        <Animated.View style={[styles.modalContent, { transform: [{ scale: scaleValue }] }]}>
-          {/* Icon Container */}
-          <View style={styles.modalIconContainer}>
-            <View style={styles.modalIconCircle}>
-              <Text style={styles.modalIcon}>🚪</Text>
-            </View>
-          </View>
-          
-          {/* Body */}
-          <View style={styles.modalBody}>
-            <Text style={styles.modalTitle}>{title}</Text>
-            <Text style={styles.modalMessage}>{message}</Text>
-          </View>
-
-          {/* Footer */}
-          <View style={styles.modalFooter}>
-            <TouchableOpacity style={styles.modalBtnCancel} onPress={onCancel}>
-              <Text style={styles.modalBtnCancelText}>Hủy</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.modalBtnConfirm} onPress={onConfirm}>
-              <Text style={styles.modalBtnConfirmText}>Đăng xuất</Text>
-            </TouchableOpacity>
-          </View>
-        </Animated.View>
-      </View>
-    </Modal>
-  );
-};
-
-export default function AdminDashboardScreen() {
-  const router = useRouter();
-  const [user, setUser] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [sidebarVisible, setSidebarVisible] = useState(false);
-  const [toast, setToast] = useState({ visible: false, message: '', type: 'info' });
-  const slideAnim = React.useRef(new Animated.Value(-280)).current;
-  const [stats, setStats] = useState({
-    totalUsers: 0,
-    totalTours: 0,
-    totalBookings: 0,
-    totalServices: 0,
-    totalHotels: 0,
-    totalReviews: 0,
-    totalRevenue: 0,
-    pendingBookings: 0,
-    averageRating: 0,
-  });
-
-  useEffect(() => {
-    checkAdminAccess();
-  }, []);
-
-  useEffect(() => {
-    if (sidebarVisible) {
-      Animated.spring(slideAnim, {
-        toValue: 0,
-        useNativeDriver: true,
-        tension: 50,
-        friction: 8,
-      }).start();
-    } else {
-      Animated.timing(slideAnim, {
-        toValue: -280,
-        duration: 300,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [sidebarVisible]);
-
-  const showToast = (message: string, type: 'success' | 'error' | 'info' = 'info') => {
-    setToast({ visible: true, message, type });
-  };
-
-  const checkAdminAccess = async () => {
-    try {
-      setIsLoading(true);
-      const userData = await getCurrentUser();
-      
-      if (!userData) {
-        showToast('Vui lòng đăng nhập để tiếp tục', 'error');
-        setTimeout(() => router.replace('/(tabs)/profile'), 2000);
-        return;
-      }
-
-      if (userData.role !== 'admin') {
-        showToast('Bạn không có quyền truy cập', 'error');
-        setTimeout(() => router.replace('/(tabs)'), 2000);
-        return;
-      }
-
-      setUser(userData);
-      loadDashboardStats();
-    } catch (error) {
-      showToast('Không thể xác thực quyền truy cập', 'error');
-      setTimeout(() => router.replace('/(tabs)'), 2000);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loadDashboardStats = async () => {
-    try {
-      const [usersData, toursData, hotelsData, servicesData, bookingsData, reviewsData] = 
-        await Promise.all([
-          getUsers({ limit: 1 }),
-          getTours({ limit: 1 }),
-          getHotels({ limit: 1 }),
-          getServices({ limit: 1 }),
-          getAllBookings({ limit: 1 }),
-          getReviews({ limit: 100 }),
-        ]);
-
-      const allBookings = await getAllBookings({ limit: 1000 });
-      const totalRevenue = allBookings.results.reduce((sum, b) => sum + (b.totalPrice || 0), 0);
-      const pendingBookings = allBookings.results.filter(b => b.status === 'pending').length;
-
-      const totalRating = reviewsData.results.reduce((sum, r) => sum + r.rating, 0);
-      const averageRating = reviewsData.results.length > 0 ? totalRating / reviewsData.results.length : 0;
-
-      setStats({
-        totalUsers: usersData.totalResults,
-        totalTours: toursData.totalResults,
-        totalBookings: bookingsData.totalResults,
-        totalServices: servicesData.totalResults,
-        totalHotels: hotelsData.totalResults,
-        totalReviews: reviewsData.totalResults,
-        totalRevenue,
-        pendingBookings,
-        averageRating,
-      });
-    } catch (error) {
-      showToast('Không thể tải dữ liệu', 'error');
-    }
-  };
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadDashboardStats();
-    setRefreshing(false);
-    showToast('Đã cập nhật dữ liệu', 'success');
-  };
-
-  const handleLogout = async () => {
-    setShowLogoutModal(false);
-    try {
-      await logout();
-      showToast('Đã đăng xuất thành công', 'success');
-      setTimeout(() => router.replace('/login'), 1500);
-    } catch (error) {
-      showToast('Không thể đăng xuất', 'error');
-    }
-  };
-
-  const menuItems = [
-    { 
-      id: 'users', 
-      title: 'Người dùng', 
-      subtitle: 'Quản lý tài khoản',
-      icon: '👥', 
-      route: '/admin/users', 
-      color: '#2196F3',
-      count: stats.totalUsers,
+type IconName = keyof typeof Ionicons.glyphMap;
+const menu: { label: string; icon: IconName; route: string; group?: string }[] =
+  [
+    {
+      label: "Tổng quan",
+      icon: "grid-outline",
+      route: "/admin",
+      group: "Điều hành",
     },
-    { 
-      id: 'tours', 
-      title: 'Tour du lịch', 
-      subtitle: 'Quản lý tour',
-      icon: '🗺️', 
-      route: '/admin/tours', 
-      color: '#FF9800',
-      count: stats.totalTours,
+    {
+      label: "Đơn đặt tour",
+      icon: "receipt-outline",
+      route: "/admin/bookings",
     },
-    { 
-      id: 'hotels', 
-      title: 'Khách sạn', 
-      subtitle: 'Quản lý nơi ở',
-      icon: '🏨', 
-      route: '/admin/hotels', 
-      color: '#00BCD4',
-      count: stats.totalHotels,
+    {
+      label: "Duyệt đặt tour",
+      icon: "checkmark-circle-outline",
+      route: "/admin/tours",
     },
-    { 
-      id: 'services', 
-      title: 'Dịch vụ', 
-      subtitle: 'Dịch vụ bổ sung',
-      icon: '🎫', 
-      route: '/admin/services', 
-      color: '#4CAF50',
-      count: stats.totalServices,
+    {
+      label: "Khách hàng",
+      icon: "people-outline",
+      route: "/admin/users",
+      group: "Quản lý",
     },
-    { 
-      id: 'statistics', 
-      title: 'Thống kê', 
-      subtitle: 'Báo cáo & phân tích',
-      icon: '📈', 
-      route: '/admin/statistics', 
-      color: '#9C27B0',
-      count: 0,
+    { label: "Khách sạn", icon: "bed-outline", route: "/admin/hotels" },
+    { label: "Dịch vụ", icon: "briefcase-outline", route: "/admin/services" },
+    { label: "Đánh giá", icon: "star-outline", route: "/admin/reviews" },
+    {
+      label: "Báo cáo thống kê",
+      icon: "bar-chart-outline",
+      route: "/admin/statistics",
+      group: "Báo cáo",
     },
-    { 
-      id: 'reviews', 
-      title: 'Đánh giá', 
-      subtitle: 'Phản hồi khách',
-      icon: '⭐', 
-      route: '/admin/reviews', 
-      color: '#FFC107',
-      count: stats.totalReviews,
+    {
+      label: "Phân tích",
+      icon: "pie-chart-outline",
+      route: "/admin/analytics",
     },
   ];
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', { 
-      style: 'currency', 
-      currency: 'VND',
-      notation: 'compact',
-      maximumFractionDigits: 1
-    }).format(amount);
-  };
-
-  const formatNumber = (num: number) => {
-    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
-    if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
-    return num.toString();
-  };
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={styles.loadingText}>Đang tải...</Text>
-      </View>
-    );
-  }
-
-  if (!user || user.role !== 'admin') return null;
-
+function Action({
+  label,
+  icon,
+  onPress,
+  primary = false,
+  disabled = false,
+}: {
+  label: string;
+  icon?: IconName;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  const [hover, setHover] = useState(false);
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <StatusBar style="dark" />
-      
-      <Toast 
-        visible={toast.visible}
-        message={toast.message}
-        type={toast.type}
-        onHide={() => setToast({ ...toast, visible: false })}
-      />
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onHoverIn={() => setHover(true)}
+      onHoverOut={() => setHover(false)}
+      onPress={onPress}
+      style={({ pressed }) => [
+        s.action,
+        primary && s.primaryAction,
+        hover && { backgroundColor: primary ? "#087B71" : C.canvas },
+        { opacity: disabled ? 0.5 : pressed ? 0.7 : 1 },
+      ]}
+    >
+      {icon && (
+        <Ionicons name={icon} size={17} color={primary ? C.white : C.ink} />
+      )}
+      <Text style={[s.actionText, primary && { color: C.white }]}>{label}</Text>
+    </Pressable>
+  );
+}
+export default function AdminDashboardScreen() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const desktop = width >= 1100,
+    phone = width < 700;
+  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [period, setPeriod] = useState<DashboardPeriod>("30");
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true),
+    [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(""),
+    [drawer, setDrawer] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false),
+    [loggingOut, setLoggingOut] = useState(false);
+  const [search, setSearch] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const navigate = (path: string) => {
+    setDrawer(false);
+    router.push(path as never);
+  };
+  const load = useCallback(
+    async (refresh = false) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setError("");
+      setLoading(!refresh);
+      if (!refresh) setData(null);
+      setRefreshing(refresh);
+      try {
+        const current = await getCurrentUser();
+        if (controller.signal.aborted) return;
+        if (!current) {
+          router.replace("/login");
+          return;
+        }
+        if (current.role !== "admin") {
+          router.replace("/(tabs)");
+          return;
+        }
+        setUser(current);
+        const result = await getDashboard(period, controller.signal);
+        if (!controller.signal.aborted) setData(result);
+      } catch (cause) {
+        if (!axios.isCancel(cause) && !controller.signal.aborted)
+          setError(
+            "Không thể tải tổng quan. Vui lòng kiểm tra kết nối và thử lại."
+          );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [period, router]
+  );
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      return () => request.current?.abort();
+    }, [load])
+  );
+  useEffect(() => {
+    if (desktop) setDrawer(false);
+  }, [desktop]);
 
-      <ConfirmModal
-        visible={showLogoutModal}
-        title="Đăng xuất"
-        message="Bạn có chắc muốn đăng xuất khỏi tài khoản admin?"
-        onConfirm={handleLogout}
-        onCancel={() => setShowLogoutModal(false)}
-      />
-
-
-      {/* Top Header */}
-      <View style={styles.topHeader}>
-        {/* <TouchableOpacity style={styles.menuButton} onPress={toggleSidebar}>
-          <View style={styles.menuButtonLine} />
-          <View style={styles.menuButtonLine} />
-          <View style={styles.menuButtonLine} />
-        </TouchableOpacity> */}
-        
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerLogo}>✈️</Text>
-          <Text style={styles.headerTitle}>Travel Admin</Text>
+  const sidebar = (
+    <View style={s.sidebar}>
+      <View style={s.brand}>
+        <View style={s.brandIcon}>
+          <Ionicons name="compass-outline" size={25} color={C.white} />
         </View>
-
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={styles.notificationButton}
-            onPress={() => router.push('/notifications' as any)}
+        <View>
+          <Text style={s.brandName}>
+            travel<Text style={{ color: "#64D6BC" }}>.</Text>
+          </Text>
+          <Text style={s.brandCaption}>KHÔNG GIAN QUẢN TRỊ</Text>
+        </View>
+        {!desktop && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Đóng menu"
+            onPress={() => setDrawer(false)}
+            style={s.drawerClose}
           >
-            <Ionicons name="notifications-outline" size={24} color="#1A1A1A" />
-          </TouchableOpacity>
-          <TouchableOpacity 
-            style={styles.headerAvatar}
-            onPress={() => router.push('/profile')}
+            <Ionicons name="close" size={22} color={C.white} />
+          </Pressable>
+        )}
+      </View>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={s.navList}
+      >
+        {menu.map((item) => (
+          <React.Fragment key={item.route}>
+            {item.group && <Text style={s.navGroup}>{item.group}</Text>}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: item.route === "/admin" }}
+              onPress={() => navigate(item.route)}
+              style={({ pressed }) => [
+                s.navItem,
+                item.route === "/admin" && s.navActive,
+                pressed && { backgroundColor: "#254054" },
+              ]}
+            >
+              <Ionicons
+                name={item.icon}
+                size={19}
+                color={item.route === "/admin" ? "#80E1C9" : "#A5B6C6"}
+              />
+              <Text
+                style={[
+                  s.navText,
+                  item.route === "/admin" && { color: C.white },
+                ]}
+              >
+                {item.label}
+              </Text>
+              {item.route === "/admin/bookings" && !!data?.pendingAllTime && (
+                <Text style={s.navBadge}>{data.pendingAllTime}</Text>
+              )}
+            </Pressable>
+          </React.Fragment>
+        ))}
+      </ScrollView>
+      <View style={s.sidebarFoot}>
+        <View style={s.workspace}>
+          <Ionicons name="business-outline" size={19} color="#A5B6C6" />
+          <View>
+            <Text style={s.workspaceName}>Travel Mobile</Text>
+            <Text style={s.workspaceCaption}>Quản trị hệ thống du lịch</Text>
+          </View>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            setDrawer(false);
+            setConfirmLogout(true);
+          }}
+          style={({ pressed }) => [s.navItem, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name="log-out-outline" size={20} color="#A5B6C6" />
+          <Text style={s.navText}>Đăng xuất</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+  const selectedLabel =
+    period === "all" ? "Toàn bộ thời gian" : `${period} ngày gần đây`;
+  const recent =
+    data?.recent.filter((b) =>
+      `${b.id} ${b.customer} ${b.tour}`
+        .toLocaleLowerCase("vi")
+        .includes(search.toLocaleLowerCase("vi"))
+    ) || [];
+  const openBooking = (id: string) =>
+    router.push({ pathname: "/admin/bookings", params: { bookingId: id } });
+  return (
+    <SafeAreaView style={s.safe} edges={["top", "bottom"]}>
+      <StatusBar style="dark" />
+      <View style={s.root}>
+        {desktop && sidebar}
+        <View style={s.main}>
+          <View style={[s.topbar, phone && { paddingHorizontal: 20 }]}>
+            <View style={s.row}>
+              {!desktop && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Mở menu quản trị"
+                  onPress={() => setDrawer(true)}
+                  style={s.iconButton}
+                >
+                  <Ionicons name="menu-outline" size={24} color={C.ink} />
+                </Pressable>
+              )}
+              <Text style={s.breadcrumb}>
+                {phone ? "Travel Admin" : "Không gian quản trị"}
+              </Text>
+              {!phone && (
+                <>
+                  <Ionicons name="chevron-forward" size={13} color={C.muted} />
+                  <Text style={s.breadcrumbCurrent}>Tổng quan</Text>
+                </>
+              )}
+            </View>
+            <View style={s.row}>
+              {!phone && (
+                <Action
+                  label="Xem website"
+                  icon="open-outline"
+                  onPress={() => router.push("/(tabs)")}
+                />
+              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Thông báo"
+                onPress={() => router.push("/notifications")}
+                style={s.iconButton}
+              >
+                <Ionicons
+                  name="notifications-outline"
+                  size={21}
+                  color={C.ink}
+                />
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Hồ sơ quản trị viên"
+                onPress={() => router.push("/profile")}
+                style={s.avatar}
+              >
+                <Text style={s.avatarText}>{user?.name?.charAt(0) || "A"}</Text>
+              </Pressable>
+            </View>
+          </View>
+          <ScrollView
+            style={s.scroll}
+            contentContainerStyle={[s.content, phone && s.phoneContent]}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => load(true)}
+                tintColor={C.teal}
+              />
+            }
           >
-            <Text style={styles.headerAvatarText}>{user?.name?.charAt(0).toUpperCase()}</Text>
-          </TouchableOpacity>
+            <View style={[s.pageHeading, phone && s.stack]}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.eyebrow}>TRAVEL OPERATIONS</Text>
+                <Text
+                  accessibilityRole="header"
+                  style={[s.title, phone && { fontSize: 28 }]}
+                >
+                  Tổng quan kinh doanh
+                </Text>
+                <Text style={s.subtitle}>
+                  Chào {user?.name || "quản trị viên"}, cùng theo dõi hoạt động
+                  du lịch hôm nay.
+                </Text>
+              </View>
+              <Action
+                label="Xem báo cáo"
+                icon="arrow-forward-outline"
+                onPress={() => navigate("/admin/statistics")}
+              />
+            </View>
+            <View style={[s.filterbar, phone && s.stack]}>
+              <View style={s.periods}>
+                {(["30", "90", "all"] as DashboardPeriod[]).map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: value === period }}
+                    onPress={() => setPeriod(value)}
+                    style={({ pressed }) => [
+                      s.period,
+                      value === period && s.periodActive,
+                      pressed && { opacity: 0.65 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        s.periodText,
+                        value === period && { color: C.ink },
+                      ]}
+                    >
+                      {value === "all" ? "Tất cả" : `${value} ngày`}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={s.row}>
+                <Ionicons name="calendar-outline" size={16} color={C.muted} />
+                <Text style={s.smallText}>{selectedLabel}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Làm mới dữ liệu"
+                  disabled={loading || refreshing}
+                  onPress={() => load(true)}
+                  style={s.iconButton}
+                >
+                  {refreshing ? (
+                    <ActivityIndicator color={C.teal} size="small" />
+                  ) : (
+                    <Ionicons
+                      name="refresh-outline"
+                      size={18}
+                      color={C.muted}
+                    />
+                  )}
+                </Pressable>
+              </View>
+            </View>
+            {!!error && (
+              <View accessibilityRole="alert" style={s.error}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={20}
+                  color={C.danger}
+                />
+                <Text style={[s.body, { flex: 1, color: C.danger }]}>
+                  {error}
+                </Text>
+                <Action label="Thử lại" onPress={() => load()} />
+              </View>
+            )}
+            {loading ? (
+              <View
+                accessibilityLabel="Đang tải dữ liệu tổng quan"
+                style={s.skeletonBlock}
+              >
+                <View style={s.metrics}>
+                  {[0, 1, 2, 3].map((item) => (
+                    <View
+                      key={item}
+                      style={[
+                        s.skeletonCard,
+                        { width: phone ? "48%" : "23.5%" },
+                      ]}
+                    >
+                      <View style={s.skeletonLine} />
+                      <View
+                        style={[s.skeletonLine, { width: "75%", height: 28 }]}
+                      />
+                    </View>
+                  ))}
+                </View>
+                <View style={s.skeletonChart} />
+                <Text style={s.smallText}>Đang tổng hợp dữ liệu…</Text>
+              </View>
+            ) : (
+              data && (
+                <>
+                  <View style={s.metrics}>
+                    {[
+                      {
+                        label: "Tiền đã thanh toán",
+                        value: width < 1250
+                          ? compactMoney(data.summary.paid)
+                          : money(data.summary.paid),
+                        detail: "Đã trả tiền, không gồm đơn hủy",
+                        icon: "wallet-outline" as IconName,
+                        primary: true,
+                      },
+                      {
+                        label: "Tổng đơn đặt tour",
+                        value: data.summary.bookings.toLocaleString("vi-VN"),
+                        detail: `${
+                          data.statuses.find((i) => i.status === "confirmed")
+                            ?.count || 0
+                        } đơn đã xác nhận`,
+                        icon: "receipt-outline" as IconName,
+                      },
+                      {
+                        label: "Lượt khách du lịch",
+                        value: data.summary.travelers.toLocaleString("vi-VN"),
+                        detail: "Tổng số khách từ đơn chưa hủy",
+                        icon: "people-outline" as IconName,
+                      },
+                      {
+                        label: "Giá trị đặt tour",
+                        value: width < 1250
+                          ? compactMoney(data.summary.booked)
+                          : money(data.summary.booked),
+                        detail: "Bao gồm đơn chưa thanh toán",
+                        icon: "trending-up-outline" as IconName,
+                      },
+                    ].map((metric) => (
+                      <View
+                        key={metric.label}
+                        style={[
+                          s.metric,
+                          { width: phone ? "48%" : "23.5%" },
+                          metric.primary && s.metricPrimary,
+                        ]}
+                      >
+                        <View style={s.metricTop}>
+                          <Text
+                            style={[s.metricLabel, metric.primary && s.onTeal]}
+                          >
+                            {metric.label}
+                          </Text>
+                          <Ionicons
+                            name={metric.icon}
+                            size={19}
+                            color={metric.primary ? "#C4EAE3" : C.muted}
+                          />
+                        </View>
+                        <Text
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          style={[
+                            s.metricValue,
+                            phone && { fontSize: 23 },
+                            metric.primary && { color: C.white },
+                          ]}
+                        >
+                          {metric.value}
+                        </Text>
+                        <Text
+                          style={[s.metricDetail, metric.primary && s.onTeal]}
+                        >
+                          {metric.detail}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/admin/bookings",
+                        params: { status: "pending" },
+                      })
+                    }
+                    style={({ pressed }) => [
+                      s.attention,
+                      pressed && { opacity: 0.75 },
+                    ]}
+                  >
+                    <View style={s.attentionIcon}>
+                      <Ionicons name="time-outline" size={21} color={C.amber} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.attentionTitle}>
+                        {data.pendingAllTime
+                          ? `${data.pendingAllTime} đơn đặt tour đang chờ xác nhận`
+                          : "Không có đơn đặt tour chờ xử lý"}
+                      </Text>
+                      <Text style={s.smallText}>
+                        Hàng đợi xử lý trên toàn hệ thống
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={20} color={C.amber} />
+                  </Pressable>
+                  <View style={[s.analyticsRow, width < 1000 && s.stack]}>
+                    <View style={[s.panel, { flex: 1.8 }]}>
+                      <View style={s.panelHeading}>
+                        <View>
+                          <Text
+                            accessibilityRole="header"
+                            style={s.sectionTitle}
+                          >
+                            Xu hướng đặt tour
+                          </Text>
+                          <Text style={s.smallText}>
+                            6 tháng gần nhất · trong khoảng thời gian đã chọn
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name="bar-chart-outline"
+                          size={20}
+                          color={C.muted}
+                        />
+                      </View>
+                      <View style={s.chartHeadline}>
+                        <Text style={s.chartAmount}>
+                          {money(data.summary.paid)}
+                        </Text>
+                        <Text style={s.smallText}>
+                          đã thanh toán{" "}
+                          {period === "all"
+                            ? "trong toàn bộ thời gian"
+                            : `trong ${period} ngày`}
+                        </Text>
+                      </View>
+                      <RevenueChart months={data.monthly} />
+                      <Text style={s.chartNote}>
+                        Số tiền theo ngày tạo đơn; hệ thống chưa lưu ngày thu
+                        tiền.
+                      </Text>
+                    </View>
+                    <View style={[s.panel, { flex: 1 }]}>
+                      <Text accessibilityRole="header" style={s.sectionTitle}>
+                        Trạng thái đặt tour
+                      </Text>
+                      <Text style={s.smallText}>{selectedLabel}</Text>
+                      <StatusChart
+                        statuses={data.statuses}
+                        total={data.summary.bookings}
+                      />
+                    </View>
+                  </View>
+                  <View style={s.panel}>
+                    <View style={[s.panelHeading, phone && s.stack]}>
+                      <View>
+                        <Text accessibilityRole="header" style={s.sectionTitle}>
+                          Đơn đặt tour gần đây
+                        </Text>
+                        <Text style={s.smallText}>
+                          5 đơn mới nhất trong khoảng thời gian đã chọn
+                        </Text>
+                      </View>
+                      <Action
+                        label="Tất cả đơn"
+                        icon="arrow-forward-outline"
+                        onPress={() => navigate("/admin/bookings")}
+                      />
+                    </View>
+                    <View style={s.searchBox}>
+                      <Ionicons
+                        name="search-outline"
+                        size={18}
+                        color={C.muted}
+                      />
+                      <TextInput
+                        accessibilityLabel="Tìm trong 5 đơn mới nhất"
+                        placeholder="Tìm mã đơn, khách hàng hoặc tour…"
+                        value={search}
+                        onChangeText={setSearch}
+                        style={s.searchInput}
+                        placeholderTextColor={C.muted}
+                      />
+                    </View>
+                    {!phone && (
+                      <View style={s.tableHead}>
+                        <Text style={[s.tableLabel, { flex: 1.15 }]}>
+                          KHÁCH HÀNG
+                        </Text>
+                        <Text style={[s.tableLabel, { flex: 1.7 }]}>
+                          TOUR / KHỞI HÀNH
+                        </Text>
+                        <Text style={[s.tableLabel, { flex: 1 }]}>
+                          TỔNG TIỀN
+                        </Text>
+                        <Text style={[s.tableLabel, { flex: 1 }]}>
+                          TRẠNG THÁI
+                        </Text>
+                        <View style={{ width: 24 }} />
+                      </View>
+                    )}
+                    {recent.length ? (
+                      recent.map((b) => (
+                        <Pressable
+                          key={b.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Xem đơn của ${b.customer}, ${b.tour}`}
+                          onPress={() => openBooking(b.id)}
+                          style={({ pressed }) => [
+                            s.tableRow,
+                            phone && s.mobileBooking,
+                            pressed && { backgroundColor: C.canvas },
+                          ]}
+                        >
+                          <View
+                            style={[s.customerCell, !phone && { flex: 1.15 }]}
+                          >
+                            <View style={s.customerAvatar}>
+                              <Text style={s.customerInitial}>
+                                {b.customer.charAt(0)}
+                              </Text>
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text numberOfLines={1} style={s.cellStrong}>
+                                {b.customer}
+                              </Text>
+                              <Text style={s.smallText}>
+                                #{b.id.slice(-6).toUpperCase()}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={!phone && { flex: 1.7 }}>
+                            <Text
+                              numberOfLines={phone ? 2 : 1}
+                              style={s.cellStrong}
+                            >
+                              {b.tour}
+                            </Text>
+                            <Text style={s.smallText}>
+                              {formatDate(b.startDate)} · {b.numberOfPeople}{" "}
+                              khách
+                            </Text>
+                          </View>
+                          <View style={!phone && { flex: 1 }}>
+                            <Text style={s.cellStrong}>
+                              {money(b.totalPrice)}
+                            </Text>
+                            <Text style={s.smallText}>
+                              {b.paymentStatus === "paid"
+                                ? "Đã thanh toán"
+                                : b.paymentStatus === "refunded"
+                                ? "Đã hoàn tiền"
+                                : "Chưa thanh toán"}
+                            </Text>
+                          </View>
+                          <View style={!phone && { flex: 1 }}>
+                            <View
+                              style={[
+                                s.statusBadge,
+                                {
+                                  backgroundColor:
+                                    statusColors[b.status].background,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={{
+                                  color: statusColors[b.status].text,
+                                  fontSize: 12,
+                                  fontWeight: "600",
+                                }}
+                              >
+                                {statusLabels[b.status]}
+                              </Text>
+                            </View>
+                          </View>
+                          {!phone && (
+                            <Ionicons
+                              name="chevron-forward"
+                              size={17}
+                              color={C.muted}
+                              style={{ width: 24 }}
+                            />
+                          )}
+                        </Pressable>
+                      ))
+                    ) : (
+                      <View style={s.empty}>
+                        <Ionicons
+                          name="file-tray-outline"
+                          size={30}
+                          color={C.muted}
+                        />
+                        <Text style={s.body}>
+                          {search
+                            ? "Không có đơn khớp nội dung tìm kiếm."
+                            : "Chưa có đơn đặt tour trong thời gian này."}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={[s.analyticsRow, width < 1000 && s.stack]}>
+                    <View style={[s.panel, { flex: 1.5 }]}>
+                      <View style={s.panelHeading}>
+                        <View>
+                          <Text
+                            accessibilityRole="header"
+                            style={s.sectionTitle}
+                          >
+                            Tour được đặt nhiều
+                          </Text>
+                          <Text style={s.smallText}>
+                            Xếp hạng theo số đơn, không gồm đơn hủy
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name="compass-outline"
+                          size={21}
+                          color={C.muted}
+                        />
+                      </View>
+                      {data.popular.map((tour, index) => (
+                        <Pressable
+                          key={tour.id}
+                          accessibilityRole="button"
+                          onPress={() =>
+                            router.push({
+                              pathname: "/tour-detail",
+                              params: { id: tour.id },
+                            })
+                          }
+                          style={({ pressed }) => [
+                            s.popularRow,
+                            pressed && { opacity: 0.7 },
+                          ]}
+                        >
+                          <Text style={s.rank}>0{index + 1}</Text>
+                          {tour.image ? (
+                            <Image
+                              source={{ uri: tour.image }}
+                              accessibilityLabel={tour.destination}
+                              style={s.tourImage}
+                            />
+                          ) : (
+                            <View style={[s.tourImage, s.imagePlaceholder]}>
+                              <Ionicons
+                                name="image-outline"
+                                size={22}
+                                color={C.muted}
+                              />
+                            </View>
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.cellStrong} numberOfLines={2}>
+                              {tour.name}
+                            </Text>
+                            <Text style={s.smallText}>{tour.destination}</Text>
+                          </View>
+                          <View>
+                            <Text style={s.popularCount}>
+                              {tour.bookings} đơn
+                            </Text>
+                            <Text style={s.smallText}>
+                              {tour.travelers} khách
+                            </Text>
+                          </View>
+                        </Pressable>
+                      ))}
+                      {!data.popular.length && (
+                        <Text style={s.emptyText}>
+                          Chưa có tour được đặt trong thời gian này.
+                        </Text>
+                      )}
+                    </View>
+                    <View style={[s.panel, { flex: 1 }]}>
+                      <View style={s.panelHeading}>
+                        <View>
+                          <Text
+                            accessibilityRole="header"
+                            style={s.sectionTitle}
+                          >
+                            Sắp khởi hành
+                          </Text>
+                          <Text style={s.smallText}>
+                            Đơn đã xác nhận · toàn hệ thống
+                          </Text>
+                        </View>
+                        <Ionicons
+                          name="airplane-outline"
+                          size={21}
+                          color={C.muted}
+                        />
+                      </View>
+                      {data.upcoming.map((b) => (
+                        <Pressable
+                          key={b.id}
+                          accessibilityRole="button"
+                          onPress={() => openBooking(b.id)}
+                          style={({ pressed }) => [
+                            s.departure,
+                            pressed && { opacity: 0.7 },
+                          ]}
+                        >
+                          <View style={s.departureDate}>
+                            <Text style={s.departureDay}>
+                              {new Date(b.startDate).getDate()}
+                            </Text>
+                            <Text style={s.departureMonth}>
+                              TH{new Date(b.startDate).getMonth() + 1}
+                            </Text>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text numberOfLines={2} style={s.cellStrong}>
+                              {b.tour}
+                            </Text>
+                            <Text style={s.smallText}>
+                              {b.numberOfPeople} khách ·{" "}
+                              {formatDate(b.startDate)}
+                            </Text>
+                          </View>
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color={C.muted}
+                          />
+                        </Pressable>
+                      ))}
+                      {!data.upcoming.length && (
+                        <Text style={s.emptyText}>
+                          Chưa có đơn đã xác nhận sắp khởi hành.
+                        </Text>
+                      )}
+                      <Action
+                        label="Quản lý đặt tour"
+                        onPress={() => navigate("/admin/bookings")}
+                      />
+                    </View>
+                  </View>
+                  <View style={s.catalogStrip}>
+                    {[
+                      {
+                        label: "Tour",
+                        count: data.catalog.tours,
+                        path: "/all-tours",
+                        icon: "map-outline" as IconName,
+                      },
+                      {
+                        label: "Khách sạn",
+                        count: data.catalog.hotels,
+                        path: "/admin/hotels",
+                        icon: "bed-outline" as IconName,
+                      },
+                      {
+                        label: "Dịch vụ",
+                        count: data.catalog.services,
+                        path: "/admin/services",
+                        icon: "briefcase-outline" as IconName,
+                      },
+                      {
+                        label: "Tài khoản",
+                        count: data.catalog.users,
+                        path: "/admin/users",
+                        icon: "people-outline" as IconName,
+                      },
+                      {
+                        label: "Đánh giá",
+                        count: data.catalog.reviews,
+                        path: "/admin/reviews",
+                        icon: "star-outline" as IconName,
+                      },
+                    ].map((item) => (
+                      <Pressable
+                        key={item.label}
+                        accessibilityRole="button"
+                        onPress={() => navigate(item.path)}
+                        style={({ pressed }) => [
+                          s.catalogItem,
+                          pressed && { opacity: 0.6 },
+                        ]}
+                      >
+                        <Ionicons name={item.icon} size={19} color={C.teal} />
+                        <Text style={s.cellStrong}>{item.count}</Text>
+                        <Text style={s.smallText}>{item.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={[s.footer, phone && s.stack]}>
+                    <Text style={s.smallText}>
+                      Travel Mobile · Trang điều hành du lịch
+                    </Text>
+                    <Text style={s.smallText}>
+                      Cập nhật{" "}
+                      {new Date(data.updatedAt).toLocaleString("vi-VN", {
+                        timeZone: "Asia/Ho_Chi_Minh",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        day: "2-digit",
+                        month: "2-digit",
+                      })}
+                    </Text>
+                  </View>
+                </>
+              )
+            )}
+          </ScrollView>
         </View>
       </View>
-      
-      <ScrollView 
-        style={styles.content} 
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.contentContainer}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2196F3" />
-        }
+      <Modal
+        visible={drawer && !desktop}
+        transparent
+        animationType="none"
+        onRequestClose={() => setDrawer(false)}
       >
-        <View style={styles.pageHeader}>
-          <Text style={styles.pageTitle}>Dashboard</Text>
-          <Text style={styles.pageSubtitle}>Xin chào, {user?.name}</Text>
-        </View>
-
-        {/* Stats Cards */}
-        <View style={styles.statsGrid}>
-          <View style={[styles.statCard, { borderLeftColor: '#2196F3' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#E3F2FD' }]}>
-                <Text style={styles.statCardEmoji}>👥</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalUsers)}</Text>
+        <SafeAreaView style={s.drawerOverlay}>
+          <Pressable
+            accessibilityLabel="Đóng menu quản trị"
+            style={s.backdrop}
+            onPress={() => setDrawer(false)}
+          />
+          {sidebar}
+        </SafeAreaView>
+      </Modal>
+      <Modal
+        visible={confirmLogout}
+        transparent
+        animationType="none"
+        onRequestClose={() => setConfirmLogout(false)}
+      >
+        <View style={s.confirmOverlay}>
+          <View style={s.confirmCard}>
+            <Ionicons name="log-out-outline" size={30} color={C.teal} />
+            <Text style={s.sectionTitle}>Đăng xuất tài khoản?</Text>
+            <Text style={s.body}>
+              Bạn có thể đăng nhập lại để tiếp tục quản lý hệ thống.
+            </Text>
+            <View style={s.row}>
+              <Action
+                label="Ở lại"
+                disabled={loggingOut}
+                onPress={() => setConfirmLogout(false)}
+              />
+              <Action
+                label={loggingOut ? "Đang đăng xuất…" : "Đăng xuất"}
+                disabled={loggingOut}
+                primary
+                onPress={async () => {
+                  setLoggingOut(true);
+                  try {
+                    await logout();
+                    router.replace("/login");
+                  } finally {
+                    setLoggingOut(false);
+                    setConfirmLogout(false);
+                  }
+                }}
+              />
             </View>
-            <Text style={styles.statCardLabel}>Người dùng</Text>
-          </View>
-
-          <View style={[styles.statCard, { borderLeftColor: '#FF9800' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#FFF3E0' }]}>
-                <Text style={styles.statCardEmoji}>🗺️</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalTours)}</Text>
-            </View>
-            <Text style={styles.statCardLabel}>Tour du lịch</Text>
-          </View>
-
-          <View style={[styles.statCard, { borderLeftColor: '#00BCD4' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#E0F7FA' }]}>
-                <Text style={styles.statCardEmoji}>🏨</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalHotels)}</Text>
-            </View>
-            <Text style={styles.statCardLabel}>Khách sạn</Text>
-          </View>
-
-          <View style={[styles.statCard, { borderLeftColor: '#4CAF50' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#E8F5E9' }]}>
-                <Text style={styles.statCardEmoji}>🎫</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalServices)}</Text>
-            </View>
-            <Text style={styles.statCardLabel}>Dịch vụ</Text>
-          </View>
-
-          <View style={[styles.statCard, { borderLeftColor: '#9C27B0' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#F3E5F5' }]}>
-                <Text style={styles.statCardEmoji}>📊</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalBookings)}</Text>
-            </View>
-            <Text style={styles.statCardLabel}>Đặt phòng</Text>
-          </View>
-
-          <View style={[styles.statCard, { borderLeftColor: '#FFC107' }]}>
-            <View style={styles.statCardTop}>
-              <View style={[styles.statCardIcon, { backgroundColor: '#FFF8E1' }]}>
-                <Text style={styles.statCardEmoji}>⭐</Text>
-              </View>
-              <Text style={styles.statCardValue}>{formatNumber(stats.totalReviews)}</Text>
-            </View>
-            <Text style={styles.statCardLabel}>Đánh giá</Text>
           </View>
         </View>
-
-        {/* Pending Bookings Alert */}
-        {/* {stats.pendingBookings > 0 && (
-          <TouchableOpacity 
-            style={styles.alertCard}
-            onPress={() => router.push('/admin/bookings')}
-            activeOpacity={0.9}
-          >
-            <View style={styles.alertIconBox}>
-              <Text style={styles.alertEmoji}>⚠️</Text>
-            </View>
-            <View style={styles.alertContent}>
-              <Text style={styles.alertTitle}>Cần xử lý ngay!</Text>
-              <Text style={styles.alertText}>{stats.pendingBookings} đơn đặt phòng đang chờ duyệt</Text>
-            </View>
-            <Text style={styles.alertArrow}>→</Text>
-          </TouchableOpacity>
-        )} */}
-
-        {/* Quick Actions */}
-        <View style={styles.quickActions}>
-          <Text style={styles.sectionTitle}>Quản lý nhanh</Text>
-          
-          <View style={styles.actionGrid}>
-            {menuItems.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={styles.actionCard}
-                onPress={() => router.push(item.route as any)}
-                activeOpacity={0.8}
-              >
-                <View style={[styles.actionCardBorder, { backgroundColor: item.color }]} />
-                <View style={styles.actionCardContent}>
-                  <Text style={styles.actionCardIcon}>{item.icon}</Text>
-                  <View style={styles.actionCardInfo}>
-                    <Text style={styles.actionCardTitle}>{item.title}</Text>
-                    <Text style={styles.actionCardSubtitle}>{item.subtitle}</Text>
-                  </View>
-                  {item.count > 0 && (
-                    <View style={[styles.actionCardBadge, { backgroundColor: item.color }]}>
-                      <Text style={styles.actionCardBadgeText}>{formatNumber(item.count)}</Text>
-                    </View>
-                  )}
-                </View>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      </ScrollView>
+      </Modal>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { 
-    flex: 1, 
-    backgroundColor: '#F0F2F5' 
-  },
-  loadingContainer: { 
-    flex: 1, 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    backgroundColor: '#F0F2F5' 
-  },
-  loadingText: { 
-    marginTop: 16, 
-    fontSize: 16, 
-    color: '#2196F3', 
-    fontWeight: '600' 
-  },
-  
-  // Toast Styles
-  toastContainer: { 
-    position: 'absolute', 
-    top: Platform.OS === 'ios' ? 50 : 30, 
-    left: 20, 
-    right: 20, 
-    zIndex: 9999 
-  },
-  toastGradient: { 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    padding: 16, 
-    borderRadius: 16, 
-    shadowColor: '#000', 
-    shadowOffset: { width: 0, height: 4 }, 
-    shadowOpacity: 0.3, 
-    shadowRadius: 8, 
-    elevation: 8 
-  },
-  toastIcon: { 
-    fontSize: 24, 
-    marginRight: 12, 
-    color: '#fff' 
-  },
-  toastText: { 
-    flex: 1, 
-    fontSize: 15, 
-    fontWeight: '600', 
-    color: '#fff' 
-  },
-  
-  // Modal Styles
-  modalOverlay: { 
-    flex: 1, 
-    backgroundColor: 'rgba(0, 0, 0, 0.6)', 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    padding: 20 
-  },
-  modalContent: { 
-    backgroundColor: '#fff', 
-    borderRadius: 24, 
-    width: '100%', 
-    maxWidth: 360, 
-    overflow: 'hidden' 
-  },
-  modalIconContainer: {
-    paddingTop: 32,
-    alignItems: 'center',
-  },
-  modalIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#FFF5F5',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: '#FF3B30',
-  },
-  modalIcon: { 
-    fontSize: 40,
-  },
-  modalBody: { 
-    paddingHorizontal: 28,
-    paddingTop: 24,
-    paddingBottom: 24,
-    alignItems: 'center',
-  },
-  modalTitle: { 
-    fontSize: 22, 
-    fontWeight: '800', 
-    color: '#1A1A1A',
-    marginBottom: 8,
-  },
-  modalMessage: { 
-    fontSize: 15, 
-    color: '#666', 
-    textAlign: 'center', 
-    lineHeight: 22,
-  },
-  modalFooter: { 
-    flexDirection: 'row', 
-    padding: 16, 
-    gap: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#F0F0F0',
-  },
-  modalBtnCancel: { 
-    flex: 1, 
-    paddingVertical: 16, 
-    borderRadius: 12, 
-    backgroundColor: '#F5F5F5', 
-    alignItems: 'center',
-  },
-  modalBtnCancelText: { 
-    fontSize: 16, 
-    fontWeight: '700', 
-    color: '#666',
-  },
-  modalBtnConfirm: { 
-    flex: 1, 
-    paddingVertical: 16, 
-    borderRadius: 12, 
-    alignItems: 'center',
-    backgroundColor: '#FF3B30',
-  },
-  modalBtnConfirmText: { 
-    fontSize: 16, 
-    fontWeight: '700', 
-    color: '#FFFFFF',
-  },
-
-  // Sidebar Styles
-  sidebarOverlay: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-  },
-  sidebarBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-  },
-  sidebar: {
-    width: 280,
-    backgroundColor: '#FFFFFF',
-    height: '100%',
-    shadowColor: '#000',
-    shadowOffset: { width: 2, height: 0 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  sidebarHeader: {
-    backgroundColor: '#2196F3',
-    padding: 20,
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  sidebarLogo: {
-    fontSize: 28,
-  },
-  sidebarTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  sidebarUserInfo: {
-    backgroundColor: '#FFFFFF',
-    margin: 16,
-    padding: 16,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderWidth: 1,
-    borderColor: '#2196F3',
-  },
-  sidebarAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#2196F3',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sidebarAvatarText: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  sidebarUserDetails: {
-    flex: 1,
-  },
-  sidebarUserName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 4,
-  },
-  sidebarUserRole: {
-    fontSize: 12,
-    color: '#666',
-    fontWeight: '500',
-  },
-  sidebarMenuLabel: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F2F5',
-  },
-  sidebarMenuLabelText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#666',
-    letterSpacing: 1,
-  },
-  sidebarMenu: {
-    flex: 1,
-    paddingVertical: 8,
-  },
-  sidebarMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    gap: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: 'transparent',
-  },
-  sidebarMenuItemActive: {
-    backgroundColor: '#E3F2FD',
-    borderLeftColor: '#2196F3',
-  },
-  sidebarMenuIcon: {
-    fontSize: 20,
-  },
-  sidebarMenuText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#1A1A1A',
-  },
-  sidebarMenuTextActive: {
-    color: '#2196F3',
-    fontWeight: '700',
-  },
-  sidebarMenuBadge: {
-    backgroundColor: '#2196F3',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 10,
-    minWidth: 24,
-    alignItems: 'center',
-  },
-  sidebarMenuBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  sidebarLogout: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 18,
-    gap: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#F0F2F5',
-    backgroundColor: '#FFF5F5',
-    marginTop: 'auto',
-  },
-  logoutIconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFE5E5',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#FF3B30',
-  },
-  sidebarLogoutIcon: {
-    fontSize: 18,
-  },
-  sidebarLogoutText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FF3B30',
-    letterSpacing: 0.3,
-  },
-
-  // Top Header Styles
-  topHeader: {
-    backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'ios' ? 50 : 20,
-    paddingBottom: 16,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F2F5',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  menuButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    gap: 5,
-  },
-  menuButtonLine: {
-    width: 24,
-    height: 2,
-    backgroundColor: '#1A1A1A',
-    borderRadius: 1,
-  },
-  headerCenter: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    gap: 8,
-  },
-  headerLogo: {
-    fontSize: 24,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#2196F3',
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  notificationBtn: {
-    position: 'relative',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F0F2F5',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  notificationIcon: {
-    fontSize: 22,
-  },
-  notificationBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    backgroundColor: '#FF3B30',
-    borderRadius: 10,
-    minWidth: 20,
-    height: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-  },
-  notificationBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  headerAvatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#2196F3',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#1976D2',
-  },
-  headerAvatarText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
-  },
-
-  // Content Styles
-  content: { 
-    flex: 1 
-  },
-  contentContainer: { 
-    padding: 20,
-    paddingBottom: 40 
-  },
-  pageHeader: {
-    marginBottom: 24,
-  },
-  pageTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#1A1A1A',
-    marginBottom: 4,
-  },
-  pageSubtitle: {
-    fontSize: 15,
-    color: '#666',
-    fontWeight: '500',
-  },
-
-  // Stats Grid
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginBottom: 20,
-  },
-  statCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 16,
-    width: (width - 52) / 2,
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  statCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  statCardIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  statCardEmoji: {
-    fontSize: 22,
-  },
-  statCardValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#1A1A1A',
-  },
-  statCardLabel: {
-    fontSize: 13,
-    color: '#666',
-    fontWeight: '600',
-  },
-
-  // Alert Card
-  alertCard: {
-    backgroundColor: '#FFF3CD',
-    borderRadius: 12,
-    padding: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#FFE69C',
-  },
-  alertIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#FFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  alertEmoji: {
-    fontSize: 22,
-  },
-  alertContent: {
-    flex: 1,
-  },
-  alertTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#856404',
-    marginBottom: 4,
-  },
-  alertText: {
-    fontSize: 13,
-    color: '#856404',
-    fontWeight: '500',
-  },
-  alertArrow: {
-    fontSize: 20,
-    color: '#856404',
-    fontWeight: '600',
-  },
-
-  // Quick Actions
-  quickActions: {
-    marginBottom: 20,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 16,
-  },
-  actionGrid: {
-    gap: 12,
-  },
-  actionCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  actionCardBorder: {
-    height: 4,
-  },
-  actionCardContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    gap: 12,
-  },
-  actionCardIcon: {
-    fontSize: 28,
-  },
-  actionCardInfo: {
-    flex: 1,
-  },
-  actionCardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 4,
-  },
-  actionCardSubtitle: {
-    fontSize: 13,
-    color: '#666',
-    fontWeight: '500',
-  },
-  actionCardBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    minWidth: 44,
-    alignItems: 'center',
-  },
-  actionCardBadgeText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-    notificationButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F5F7FA',
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-  },
-});
