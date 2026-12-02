@@ -1,854 +1,661 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useRef, useState } from "react";
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  Platform,
-  Dimensions,
-} from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
-import { getUsers } from '../../services/userService';
-import { getTours } from '../../services/tourService';
-import { getHotels } from '../../services/hotelService';
-import { getServices } from '../../services/serviceService';
-import { getAllBookings } from '../../services/bookingService';
-import { getReviews } from '../../services/reviewService';
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+import { useFocusEffect, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
+import axios from "axios";
+import { getCurrentUser } from "../../services/authService";
+import {
+  DashboardData,
+  DashboardPeriod,
+  getDashboard,
+} from "../../services/dashboardService";
+import { colors as C } from "../../components/admin/dashboardStyles";
+import {
+  money,
+  statusLabels,
+  statusColors,
+} from "../../components/admin/DashboardCharts";
+import MobileRevenueChart from "../../components/admin/MobileRevenueChart";
 
-const { width } = Dimensions.get('window');
-
-interface Stats {
-  totalUsers: number;
-  totalTours: number;
-  totalHotels: number;
-  totalServices: number;
-  totalBookings: number;
-  totalReviews: number;
-  totalRevenue: number;
-  pendingBookings: number;
-  confirmedBookings: number;
-  completedBookings: number;
-  cancelledBookings: number;
-  averageRating: number;
-  recentUsers: number;
-  recentTours: number;
-  recentBookings: number;
-}
+type Icon = keyof typeof Ionicons.glyphMap;
 
 export default function AdminStatisticsScreen() {
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true);
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+  const wide = width >= 1000 && height >= 600;
+  const [period, setPeriod] = useState<DashboardPeriod>("30");
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [stats, setStats] = useState<Stats>({
-    totalUsers: 0,
-    totalTours: 0,
-    totalHotels: 0,
-    totalServices: 0,
-    totalBookings: 0,
-    totalReviews: 0,
-    totalRevenue: 0,
-    pendingBookings: 0,
-    confirmedBookings: 0,
-    completedBookings: 0,
-    cancelledBookings: 0,
-    averageRating: 0,
-    recentUsers: 0,
-    recentTours: 0,
-    recentBookings: 0,
-  });
+  const [error, setError] = useState("");
+  const [showMonths, setShowMonths] = useState(false);
+  const request = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    loadStatistics();
-  }, []);
-
-  const loadStatistics = async () => {
-    try {
-      setIsLoading(true);
-
-      // Fetch all data
-      const [usersData, toursData, hotelsData, servicesData, bookingsData, reviewsData] = 
-        await Promise.all([
-          getUsers({ limit: 1000, sortBy: 'createdAt:desc' }),
-          getTours({ limit: 1000, sortBy: 'createdAt:desc' }),
-          getHotels({ limit: 1000 }),
-          getServices({ limit: 1000 }),
-          getAllBookings({ limit: 1000 }),
-          getReviews({ limit: 1000 }),
-        ]);
-
-      // Calculate revenue
-      const totalRevenue = bookingsData.results.reduce((sum, b) => sum + (b.totalPrice || 0), 0);
-
-      // Count booking statuses
-      const pendingBookings = bookingsData.results.filter(b => b.status === 'pending').length;
-      const confirmedBookings = bookingsData.results.filter(b => b.status === 'confirmed').length;
-      const completedBookings = bookingsData.results.filter(b => b.status === 'completed').length;
-      const cancelledBookings = bookingsData.results.filter(b => b.status === 'cancelled').length;
-
-      // Calculate average rating
-      const totalRating = reviewsData.results.reduce((sum, r) => sum + r.rating, 0);
-      const averageRating = reviewsData.results.length > 0 ? totalRating / reviewsData.results.length : 0;
-
-      // Calculate recent data (last 7 days)
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-      const recentUsers = usersData.results.filter(u => 
-        new Date(u.createdAt) >= sevenDaysAgo
-      ).length;
-
-      const recentTours = toursData.results.filter(t => 
-        new Date(t.createdAt) >= sevenDaysAgo
-      ).length;
-
-      const recentBookings = bookingsData.results.filter(b => 
-        new Date(b.createdAt) >= sevenDaysAgo
-      ).length;
-
-      setStats({
-        totalUsers: usersData.totalResults,
-        totalTours: toursData.totalResults,
-        totalHotels: hotelsData.totalResults,
-        totalServices: servicesData.totalResults,
-        totalBookings: bookingsData.totalResults,
-        totalReviews: reviewsData.totalResults,
-        totalRevenue,
-        pendingBookings,
-        confirmedBookings,
-        completedBookings,
-        cancelledBookings,
-        averageRating,
-        recentUsers,
-        recentTours,
-        recentBookings,
-      });
-    } catch (error: any) {
-      console.error('Error loading statistics:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await loadStatistics();
-    setRefreshing(false);
-  }, []);
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
-  };
-
-  const formatNumber = (num: number) => {
-    if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
-    if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
-    return num.toString();
-  };
-
-  const getPercentage = (value: number, total: number) => {
-    if (total === 0) return 0;
-    return Math.round((value / total) * 100);
-  };
-
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={styles.loadingText}>Đang tải thống kê...</Text>
-      </View>
-    );
-  }
+  const load = useCallback(
+    async (refresh = false) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setError("");
+      setRefreshing(refresh);
+      setLoading(!refresh);
+      if (!refresh) setData(null);
+      try {
+        const user = await getCurrentUser();
+        if (controller.signal.aborted) return;
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+        if (user.role !== "admin") {
+          router.replace("/(tabs)");
+          return;
+        }
+        const result = await getDashboard(period, controller.signal);
+        if (!controller.signal.aborted) setData(result);
+      } catch (cause) {
+        if (!axios.isCancel(cause) && !controller.signal.aborted)
+          setError(
+            "Chưa tải được báo cáo. Vui lòng kiểm tra kết nối và thử lại."
+          );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [period, router]
+  );
+  useFocusEffect(
+    useCallback(() => {
+      load();
+      return () => request.current?.abort();
+    }, [load])
+  );
+  const periodLabel =
+    period === "all" ? "Toàn bộ thời gian" : `${period} ngày gần đây`;
+  const back = () =>
+    router.canGoBack() ? router.back() : router.replace("/admin");
+  const catalog: { label: string; value: string; icon: Icon; path: string }[] =
+    data
+      ? [
+          {
+            label: "Tài khoản",
+            value: String(data.catalog.users),
+            icon: "people-outline",
+            path: "/admin/users",
+          },
+          {
+            label: "Tour du lịch",
+            value: String(data.catalog.tours),
+            icon: "map-outline",
+            path: "/all-tours",
+          },
+          {
+            label: "Khách sạn",
+            value: String(data.catalog.hotels),
+            icon: "bed-outline",
+            path: "/admin/hotels",
+          },
+          {
+            label: "Dịch vụ",
+            value: String(data.catalog.services),
+            icon: "briefcase-outline",
+            path: "/admin/services",
+          },
+          {
+            label: "Đánh giá",
+            value: String(data.catalog.reviews),
+            icon: "chatbox-ellipses-outline",
+            path: "/admin/reviews",
+          },
+          {
+            label: "Điểm trung bình",
+            value: data.catalog.reviews
+              ? `${data.catalog.rating.toLocaleString("vi-VN", {
+                  maximumFractionDigits: 1,
+                })}/5`
+              : "—",
+            icon: "star-outline",
+            path: "/admin/reviews",
+          },
+        ]
+      : [];
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={s.safe} edges={["top", "bottom", "left", "right"]}>
       <StatusBar style="dark" />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
-          <Text style={styles.backButtonText}>←</Text>
-        </TouchableOpacity>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerSubtitle}>Báo cáo</Text>
-          <Text style={styles.headerTitle}>Thống kê tổng quan</Text>
-        </View>
-        <View style={styles.headerBadge}>
-          <Text style={styles.headerBadgeIcon}>📊</Text>
-        </View>
-      </View>
-
-      <ScrollView
-        style={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      <View
+        style={[s.header, landscape && { minHeight: 52, paddingVertical: 2 }]}
       >
-        {/* Revenue Card */}
-        <View style={styles.revenueCard}>
-          <View style={styles.revenueHeader}>
-            <View>
-              <Text style={styles.revenueLabel}>Tổng doanh thu</Text>
-              <Text style={styles.revenueValue}>{formatCurrency(stats.totalRevenue)}</Text>
-            </View>
-            <View style={styles.revenueIcon}>
-              <Text style={styles.revenueEmoji}>💰</Text>
-            </View>
-          </View>
-          <View style={styles.revenueFooter}>
-            <Text style={styles.revenueFooterText}>
-              📈 Từ {stats.totalBookings} đơn đặt phòng
-            </Text>
-          </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Quay lại tổng quan"
+          onPress={back}
+          style={({ pressed }) => [s.iconButton, pressed && { opacity: 0.6 }]}
+        >
+          <Ionicons name="arrow-back" size={23} color={C.ink} />
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text accessibilityRole="header" style={s.headerTitle}>
+            Báo cáo
+          </Text>
+          <Text style={s.caption}>Hoạt động du lịch</Text>
         </View>
-
-        {/* Main Stats Grid */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Tổng quan hệ thống</Text>
-          <View style={styles.statsGrid}>
-            <View style={[styles.statCard, { borderLeftColor: '#2196F3' }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#E3F2FD' }]}>
-                <Text style={styles.statEmoji}>👥</Text>
-              </View>
-              <Text style={styles.statValue}>{formatNumber(stats.totalUsers)}</Text>
-              <Text style={styles.statLabel}>Người dùng</Text>
-              <View style={styles.statBadge}>
-                <Text style={styles.statBadgeText}>+{stats.recentUsers} tuần này</Text>
-              </View>
-            </View>
-
-            <View style={[styles.statCard, { borderLeftColor: '#FF9800' }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#FFF3E0' }]}>
-                <Text style={styles.statEmoji}>🗺️</Text>
-              </View>
-              <Text style={styles.statValue}>{formatNumber(stats.totalTours)}</Text>
-              <Text style={styles.statLabel}>Tour du lịch</Text>
-              <View style={styles.statBadge}>
-                <Text style={styles.statBadgeText}>+{stats.recentTours} tuần này</Text>
-              </View>
-            </View>
-
-            <View style={[styles.statCard, { borderLeftColor: '#00BCD4' }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#E0F7FA' }]}>
-                <Text style={styles.statEmoji}>🏨</Text>
-              </View>
-              <Text style={styles.statValue}>{formatNumber(stats.totalHotels)}</Text>
-              <Text style={styles.statLabel}>Khách sạn</Text>
-            </View>
-
-            <View style={[styles.statCard, { borderLeftColor: '#4CAF50' }]}>
-              <View style={[styles.statIcon, { backgroundColor: '#E8F5E9' }]}>
-                <Text style={styles.statEmoji}>🎫</Text>
-              </View>
-              <Text style={styles.statValue}>{formatNumber(stats.totalServices)}</Text>
-              <Text style={styles.statLabel}>Dịch vụ</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Booking Status */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Trạng thái đặt phòng</Text>
-          <View style={styles.bookingStatusCard}>
-            {/* Pending */}
-            <View style={styles.bookingStatusItem}>
-              <View style={styles.bookingStatusHeader}>
-                <View style={styles.bookingStatusLeft}>
-                  <View style={[styles.bookingStatusDot, { backgroundColor: '#FF9500' }]} />
-                  <Text style={styles.bookingStatusLabel}>Chờ xử lý</Text>
-                </View>
-                <View style={styles.bookingStatusRight}>
-                  <Text style={styles.bookingStatusValue}>{stats.pendingBookings}</Text>
-                  <Text style={styles.bookingStatusPercent}>
-                    {getPercentage(stats.pendingBookings, stats.totalBookings)}%
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.progressBarContainer}>
-                <View 
-                  style={[
-                    styles.progressBar, 
-                    { 
-                      width: `${getPercentage(stats.pendingBookings, stats.totalBookings)}%`,
-                      backgroundColor: '#FF9500'
-                    }
-                  ]} 
-                />
-              </View>
-            </View>
-
-            {/* Confirmed */}
-            <View style={styles.bookingStatusItem}>
-              <View style={styles.bookingStatusHeader}>
-                <View style={styles.bookingStatusLeft}>
-                  <View style={[styles.bookingStatusDot, { backgroundColor: '#4CAF50' }]} />
-                  <Text style={styles.bookingStatusLabel}>Đã xác nhận</Text>
-                </View>
-                <View style={styles.bookingStatusRight}>
-                  <Text style={styles.bookingStatusValue}>{stats.confirmedBookings}</Text>
-                  <Text style={styles.bookingStatusPercent}>
-                    {getPercentage(stats.confirmedBookings, stats.totalBookings)}%
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.progressBarContainer}>
-                <View 
-                  style={[
-                    styles.progressBar, 
-                    { 
-                      width: `${getPercentage(stats.confirmedBookings, stats.totalBookings)}%`,
-                      backgroundColor: '#4CAF50'
-                    }
-                  ]} 
-                />
-              </View>
-            </View>
-
-            {/* Completed */}
-            <View style={styles.bookingStatusItem}>
-              <View style={styles.bookingStatusHeader}>
-                <View style={styles.bookingStatusLeft}>
-                  <View style={[styles.bookingStatusDot, { backgroundColor: '#2196F3' }]} />
-                  <Text style={styles.bookingStatusLabel}>Hoàn thành</Text>
-                </View>
-                <View style={styles.bookingStatusRight}>
-                  <Text style={styles.bookingStatusValue}>{stats.completedBookings}</Text>
-                  <Text style={styles.bookingStatusPercent}>
-                    {getPercentage(stats.completedBookings, stats.totalBookings)}%
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.progressBarContainer}>
-                <View 
-                  style={[
-                    styles.progressBar, 
-                    { 
-                      width: `${getPercentage(stats.completedBookings, stats.totalBookings)}%`,
-                      backgroundColor: '#2196F3'
-                    }
-                  ]} 
-                />
-              </View>
-            </View>
-
-            {/* Cancelled */}
-            <View style={styles.bookingStatusItem}>
-              <View style={styles.bookingStatusHeader}>
-                <View style={styles.bookingStatusLeft}>
-                  <View style={[styles.bookingStatusDot, { backgroundColor: '#FF3B30' }]} />
-                  <Text style={styles.bookingStatusLabel}>Đã hủy</Text>
-                </View>
-                <View style={styles.bookingStatusRight}>
-                  <Text style={styles.bookingStatusValue}>{stats.cancelledBookings}</Text>
-                  <Text style={styles.bookingStatusPercent}>
-                    {getPercentage(stats.cancelledBookings, stats.totalBookings)}%
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.progressBarContainer}>
-                <View 
-                  style={[
-                    styles.progressBar, 
-                    { 
-                      width: `${getPercentage(stats.cancelledBookings, stats.totalBookings)}%`,
-                      backgroundColor: '#FF3B30'
-                    }
-                  ]} 
-                />
-              </View>
-            </View>
-
-            {/* Total Summary */}
-            <View style={styles.bookingTotalSummary}>
-              <Text style={styles.bookingTotalLabel}>Tổng đơn đặt phòng</Text>
-              <Text style={styles.bookingTotalValue}>{stats.totalBookings}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Reviews & Rating */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Đánh giá & Phản hồi</Text>
-          <View style={styles.reviewsCard}>
-            <View style={styles.ratingHeader}>
-              <View style={styles.ratingStarContainer}>
-                <Text style={styles.ratingStarIcon}>⭐</Text>
-                <Text style={styles.ratingValue}>{stats.averageRating.toFixed(1)}</Text>
-              </View>
-              <Text style={styles.ratingSubtext}>Điểm trung bình</Text>
-              <View style={styles.ratingStars}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <Text 
-                    key={star} 
-                    style={[
-                      styles.ratingStar,
-                      { opacity: star <= Math.round(stats.averageRating) ? 1 : 0.3 }
-                    ]}
-                  >
-                    ⭐
-                  </Text>
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.reviewsDividerHorizontal} />
-
-            <View style={styles.reviewsCountSection}>
-              <View style={styles.reviewsCountItem}>
-                <Text style={styles.reviewsCountEmoji}>💬</Text>
-                <Text style={styles.reviewsCountValue}>{formatNumber(stats.totalReviews)}</Text>
-                <Text style={styles.reviewsCountLabel}>Tổng đánh giá</Text>
-              </View>
-              <View style={styles.reviewsCountItem}>
-                <Text style={styles.reviewsCountEmoji}>🗺️</Text>
-                <Text style={styles.reviewsCountValue}>
-                  {Math.round((stats.totalReviews / (stats.totalTours + stats.totalHotels)) * 10) / 10}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Làm mới báo cáo"
+          disabled={loading || refreshing}
+          onPress={() => load(true)}
+          style={({ pressed }) => [
+            s.iconButton,
+            { opacity: loading ? 0.4 : pressed ? 0.6 : 1 },
+          ]}
+        >
+          {refreshing ? (
+            <ActivityIndicator color={C.teal} />
+          ) : (
+            <Ionicons name="refresh-outline" size={22} color={C.teal} />
+          )}
+        </Pressable>
+      </View>
+      <ScrollView
+        contentContainerStyle={s.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => load(true)}
+            tintColor={C.teal}
+          />
+        }
+      >
+        <View style={s.filter}>
+          <View style={s.periods}>
+            {(["30", "90", "all"] as DashboardPeriod[]).map((value) => (
+              <Pressable
+                key={value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: value === period }}
+                onPress={() => setPeriod(value)}
+                style={({ pressed }) => [
+                  s.period,
+                  value === period && s.activePeriod,
+                  pressed && { opacity: 0.65 },
+                ]}
+              >
+                <Text
+                  style={[s.periodText, value === period && { color: C.teal }]}
+                >
+                  {value === "all" ? "Tất cả" : `${value} ngày`}
                 </Text>
-                <Text style={styles.reviewsCountLabel}>Trung bình/tour</Text>
-              </View>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={s.caption}>{periodLabel} · Theo ngày tạo đơn</Text>
+        </View>
+        {!!error && (
+          <View accessibilityRole="alert" style={s.error}>
+            <Ionicons name="alert-circle-outline" size={21} color={C.danger} />
+            <View style={{ flex: 1 }}>
+              <Text style={s.errorText}>{error}</Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => load()}
+                style={s.retry}
+              >
+                <Text style={s.link}>Thử lại</Text>
+              </Pressable>
             </View>
           </View>
-        </View>
-
-        {/* Recent Activity */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Hoạt động 7 ngày qua</Text>
-          <View style={styles.activityCard}>
-            <View style={styles.activityItem}>
-              <View style={[styles.activityIcon, { backgroundColor: '#E3F2FD' }]}>
-                <Text style={styles.activityEmoji}>👤</Text>
-              </View>
-              <View style={styles.activityContent}>
-                <Text style={styles.activityValue}>{stats.recentUsers}</Text>
-                <Text style={styles.activityLabel}>Người dùng mới</Text>
-              </View>
+        )}
+        {loading ? (
+          <View accessibilityLabel="Đang tải báo cáo" style={{ gap: 16 }}>
+            <View style={[s.skeleton, { height: 188 }]} />
+            <View style={s.gridRow}>
+              <View style={[s.skeleton, { flex: 1, height: 110 }]} />
+              <View style={[s.skeleton, { flex: 1, height: 110 }]} />
             </View>
-
-            <View style={styles.activityItem}>
-              <View style={[styles.activityIcon, { backgroundColor: '#FFF3E0' }]}>
-                <Text style={styles.activityEmoji}>🗺️</Text>
-              </View>
-              <View style={styles.activityContent}>
-                <Text style={styles.activityValue}>{stats.recentTours}</Text>
-                <Text style={styles.activityLabel}>Tour mới</Text>
-              </View>
-            </View>
-
-            <View style={styles.activityItem}>
-              <View style={[styles.activityIcon, { backgroundColor: '#F3E5F5' }]}>
-                <Text style={styles.activityEmoji}>📋</Text>
-              </View>
-              <View style={styles.activityContent}>
-                <Text style={styles.activityValue}>{stats.recentBookings}</Text>
-                <Text style={styles.activityLabel}>Đơn đặt mới</Text>
-              </View>
-            </View>
+            <View style={[s.skeleton, { height: 220 }]} />
+            <Text style={s.caption}>Đang tổng hợp dữ liệu…</Text>
           </View>
-        </View>
-
-        <View style={{ height: 40 }} />
+        ) : (
+          data && (
+            <>
+              <View
+                style={[
+                  s.financialRow,
+                  (wide || landscape) && { flexDirection: "row" },
+                ]}
+              >
+                <View
+                  style={[s.moneyCard, (wide || landscape) && { flex: 1.3 }]}
+                >
+                  <View style={s.between}>
+                    <Text style={s.moneyLabel}>Tiền đã thanh toán</Text>
+                    <Ionicons name="wallet-outline" size={23} color="#D5EBE3" />
+                  </View>
+                  <Text style={s.moneyValue}>{money(data.summary.paid)}</Text>
+                  <Text style={s.moneyNote}>
+                    Đơn đã thanh toán, không gồm đơn hủy
+                  </Text>
+                  <View style={s.divider} />
+                  <View style={s.between}>
+                    <Text style={s.moneyNote}>Giá trị đặt tour</Text>
+                    <Text style={s.booked}>{money(data.summary.booked)}</Text>
+                  </View>
+                  <Text style={s.moneyNote}>
+                    Giá trị đặt tour gồm cả đơn chưa thanh toán.
+                  </Text>
+                </View>
+                <View style={[s.summary, (wide || landscape) && { flex: 1 }]}>
+                  <View style={s.summaryItem}>
+                    <Ionicons
+                      name="receipt-outline"
+                      size={21}
+                      color={C.muted}
+                    />
+                    <Text style={s.summaryNumber}>{data.summary.bookings}</Text>
+                    <Text style={s.body}>Đơn đặt tour</Text>
+                  </View>
+                  <View style={s.summaryDivider} />
+                  <View style={s.summaryItem}>
+                    <Ionicons name="people-outline" size={21} color={C.muted} />
+                    <Text style={s.summaryNumber}>
+                      {data.summary.travelers}
+                    </Text>
+                    <Text style={s.body}>Lượt khách</Text>
+                    <Text style={s.caption}>Không gồm đơn hủy</Text>
+                  </View>
+                </View>
+              </View>
+              {!data.summary.bookings && (
+                <View style={s.empty}>
+                  <Ionicons
+                    name="file-tray-outline"
+                    size={24}
+                    color={C.muted}
+                  />
+                  <Text style={s.body}>
+                    Chưa có đơn đặt tour trong thời gian này.
+                  </Text>
+                  <Text style={s.caption}>
+                    Bạn có thể đổi khoảng thời gian ở phía trên.
+                  </Text>
+                </View>
+              )}
+              <View style={[s.columns, wide && { flexDirection: "row" }]}>
+                <View style={[{ minWidth: 0 }, wide && { flex: 1 }]}>
+                  <Text accessibilityRole="header" style={s.sectionTitle}>
+                    Trạng thái đặt tour
+                  </Text>
+                  <Text style={s.sectionCaption}>
+                    {periodLabel} · {data.summary.bookings} đơn
+                  </Text>
+                  <View style={s.panel}>
+                    {data.statuses.map((item, index) => (
+                      <Pressable
+                        key={item.status}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${statusLabels[item.status]}: ${
+                          item.count
+                        } đơn. Xem danh sách toàn hệ thống`}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/admin/bookings",
+                            params: { status: item.status },
+                          })
+                        }
+                        style={({ pressed }) => [
+                          s.statusItem,
+                          index > 0 && s.borderTop,
+                          pressed && { opacity: 0.65 },
+                        ]}
+                      >
+                        <View style={s.between}>
+                          <View style={s.row}>
+                            <View
+                              style={[
+                                s.dot,
+                                {
+                                  backgroundColor:
+                                    statusColors[item.status].bar,
+                                },
+                              ]}
+                            />
+                            <Text style={s.body}>
+                              {statusLabels[item.status]}
+                            </Text>
+                          </View>
+                          <View style={s.row}>
+                            <Text style={s.statusNumber}>{item.count}</Text>
+                            <Text style={s.percent}>
+                              {data.summary.bookings
+                                ? Math.round(
+                                    (item.count / data.summary.bookings) * 100
+                                  )
+                                : 0}
+                              %
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={16}
+                              color={C.muted}
+                            />
+                          </View>
+                        </View>
+                        <View style={s.progressTrack}>
+                          <View
+                            style={{
+                              width: `${
+                                data.summary.bookings
+                                  ? (item.count / data.summary.bookings) * 100
+                                  : 0
+                              }%`,
+                              height: 4,
+                              backgroundColor: statusColors[item.status].bar,
+                              borderRadius: 3,
+                            }}
+                          />
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <Text style={s.footnote}>
+                    Chạm trạng thái để mở danh sách đơn toàn hệ thống.
+                  </Text>
+                </View>
+                <View style={[{ minWidth: 0 }, wide && { flex: 1 }]}>
+                  <Text accessibilityRole="header" style={s.sectionTitle}>
+                    Tổng quan hệ thống
+                  </Text>
+                  <Text style={s.sectionCaption}>
+                    Tổng số hiện tại · không phụ thuộc bộ lọc
+                  </Text>
+                  <View style={s.catalogGrid}>
+                    {[0, 2, 4].map((start) => (
+                      <View key={start} style={s.gridRow}>
+                        {catalog.slice(start, start + 2).map((item) => (
+                          <Pressable
+                            key={item.label}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${item.label}: ${item.value}`}
+                            onPress={() => router.push(item.path as never)}
+                            style={({ pressed }) => [
+                              s.catalogCard,
+                              pressed && { opacity: 0.65 },
+                            ]}
+                          >
+                            <Ionicons
+                              name={item.icon}
+                              size={22}
+                              color={C.teal}
+                            />
+                            <Text style={s.catalogValue}>{item.value}</Text>
+                            <Text style={s.body}>{item.label}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                  {!data.catalog.reviews && (
+                    <Text style={s.footnote}>
+                      Chưa có đánh giá để tính điểm trung bình.
+                    </Text>
+                  )}
+                </View>
+              </View>
+              <View style={s.panel}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showMonths }}
+                  onPress={() => setShowMonths(!showMonths)}
+                  style={({ pressed }) => [
+                    s.monthToggle,
+                    pressed && { opacity: 0.65 },
+                  ]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.sectionTitle}>Xu hướng 6 tháng</Text>
+                    <Text style={s.caption}>
+                      Trong khoảng thời gian đã chọn
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={showMonths ? "chevron-up" : "chevron-down"}
+                    size={21}
+                    color={C.teal}
+                  />
+                </Pressable>
+                {showMonths && (
+                  <View style={s.monthContent}>
+                    <MobileRevenueChart months={data.monthly} />
+                    <Text style={s.caption}>
+                      Số tiền phân theo ngày tạo đơn. Hệ thống chưa lưu ngày thu
+                      tiền.
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <View style={s.definition}>
+                <Ionicons
+                  name="information-circle-outline"
+                  size={19}
+                  color={C.muted}
+                />
+                <Text style={[s.caption, { flex: 1 }]}>
+                  Báo cáo và dashboard dùng chung công thức. Tiền đã thanh toán
+                  chỉ tính đơn có trạng thái thanh toán “paid” và chưa hủy. Các
+                  chỉ số này chưa thay thế báo cáo kế toán.
+                </Text>
+              </View>
+              <Text style={s.updated}>
+                Cập nhật{" "}
+                {new Date(data.updatedAt).toLocaleString("vi-VN", {
+                  timeZone: "Asia/Ho_Chi_Minh",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  day: "2-digit",
+                  month: "2-digit",
+                })}{" "}
+                · Kéo xuống để làm mới
+              </Text>
+            </>
+          )
+        )}
       </ScrollView>
-    </View>
+    </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F0F2F5',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#F0F2F5',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#2196F3',
-    fontWeight: '600',
-  },
-
-  // Header
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: "#F4F7F7" },
   header: {
-    backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.15,
-    shadowRadius: 16,
-    elevation: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  backButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#F8F9FA',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backButtonText: {
-    fontSize: 24,
-    color: '#2196F3',
-    fontWeight: '600',
-  },
-  headerTitleContainer: {
-    flex: 1,
-    marginLeft: 16,
-  },
-  headerSubtitle: {
-    fontSize: 11,
-    color: '#999',
-    marginBottom: 2,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-    fontWeight: '600',
+    minHeight: 68,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: C.white,
+    borderBottomWidth: 1,
+    borderColor: C.line,
   },
   headerTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#2196F3',
-    letterSpacing: -0.5,
+    fontSize: 21,
+    fontWeight: "700",
+    color: C.ink,
+    letterSpacing: -0.4,
   },
-  headerBadge: {
+  iconButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    backgroundColor: '#E3F2FD',
-    justifyContent: 'center',
-    alignItems: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
-  headerBadgeIcon: {
-    fontSize: 24,
-  },
-
-  // Content
   content: {
+    width: "100%",
+    maxWidth: 1120,
+    alignSelf: "center",
+    padding: 20,
+    paddingBottom: 28,
+    gap: 22,
+  },
+  filter: { gap: 10 },
+  periods: {
+    flexDirection: "row",
+    backgroundColor: "#E6EDEC",
+    padding: 4,
+    gap: 4,
+    borderRadius: 13,
+  },
+  period: {
     flex: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
   },
-  section: {
-    paddingHorizontal: 20,
-    marginTop: 24,
+  activePeriod: { backgroundColor: C.white },
+  periodText: { fontSize: 14, fontWeight: "600", color: C.muted },
+  caption: { fontSize: 12, lineHeight: 19, color: C.muted },
+  body: { fontSize: 14, lineHeight: 21, color: C.ink },
+  row: { flexDirection: "row", gap: 8, alignItems: "center" },
+  between: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
   },
+  financialRow: { gap: 14 },
+  moneyCard: {
+    backgroundColor: "#09685E",
+    padding: 20,
+    borderRadius: 22,
+    gap: 10,
+  },
+  moneyLabel: { color: "#DAF0E8", fontSize: 14 },
+  moneyValue: {
+    color: C.white,
+    fontSize: 31,
+    fontWeight: "700",
+    letterSpacing: -0.6,
+    fontVariant: ["tabular-nums"],
+  },
+  moneyNote: { color: "#D0EBE1", fontSize: 12, lineHeight: 19 },
+  booked: {
+    color: C.white,
+    fontSize: 16,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  divider: { height: 1, backgroundColor: "#3B8B7F", marginVertical: 4 },
+  summary: {
+    backgroundColor: C.white,
+    borderRadius: 18,
+    flexDirection: "row",
+    paddingVertical: 18,
+  },
+  summaryItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+  },
+  summaryDivider: { width: 1, backgroundColor: C.line },
+  summaryNumber: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: C.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  columns: { gap: 24 },
   sectionTitle: {
     fontSize: 18,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 12,
+    fontWeight: "700",
+    color: C.ink,
+    letterSpacing: -0.3,
   },
-
-  // Revenue Card
-  revenueCard: {
-    backgroundColor: '#2196F3',
-    marginHorizontal: 20,
-    marginTop: 20,
-    borderRadius: 20,
-    padding: 24,
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  revenueHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 16,
-  },
-  revenueLabel: {
-    fontSize: 14,
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  revenueValue: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -1,
-  },
-  revenueIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  revenueEmoji: {
-    fontSize: 28,
-  },
-  revenueFooter: {
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.2)',
-  },
-  revenueFooterText: {
-    fontSize: 13,
-    color: 'rgba(255, 255, 255, 0.9)',
-    fontWeight: '600',
-  },
-
-  // Stats Grid
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  statCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    width: (width - 52) / 2,
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  statIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  statEmoji: {
-    fontSize: 24,
-  },
-  statValue: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#1A1A1A',
-    marginBottom: 4,
-  },
-  statLabel: {
-    fontSize: 13,
-    color: '#666',
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  statBadge: {
-    backgroundColor: '#F8F9FA',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    alignSelf: 'flex-start',
-  },
-  statBadgeText: {
-    fontSize: 11,
-    color: '#4CAF50',
-    fontWeight: '700',
-  },
-
-  // Booking Status
-  bookingStatusCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-    gap: 20,
-  },
-  bookingStatusItem: {
-    gap: 12,
-  },
-  bookingStatusHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  bookingStatusLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  bookingStatusDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-  },
-  bookingStatusLabel: {
-    fontSize: 15,
-    color: '#1A1A1A',
-    fontWeight: '600',
-  },
-  bookingStatusRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  bookingStatusValue: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#1A1A1A',
-  },
-  bookingStatusPercent: {
-    fontSize: 13,
-    color: '#666',
-    fontWeight: '600',
-    minWidth: 40,
-    textAlign: 'right',
-  },
-  progressBarContainer: {
-    height: 8,
-    backgroundColor: '#F0F2F5',
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  progressBar: {
-    height: '100%',
-    borderRadius: 4,
-  },
-  bookingTotalSummary: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 16,
-    borderTopWidth: 2,
-    borderTopColor: '#2196F3',
-    marginTop: 4,
-  },
-  bookingTotalLabel: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1A1A1A',
-  },
-  bookingTotalValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#2196F3',
-  },
-
-  // Reviews Card
-  reviewsCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  ratingHeader: {
-    alignItems: 'center',
-    paddingBottom: 20,
-  },
-  ratingStarContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 8,
-  },
-  ratingStarIcon: {
-    fontSize: 40,
-  },
-  ratingValue: {
-    fontSize: 48,
-    fontWeight: '800',
-    color: '#1A1A1A',
-  },
-  ratingSubtext: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  ratingStars: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  ratingStar: {
-    fontSize: 20,
-  },
-  reviewsDividerHorizontal: {
-    height: 1,
-    backgroundColor: '#F0F0F0',
-    marginVertical: 4,
-  },
-  reviewsCountSection: {
-    flexDirection: 'row',
-    paddingTop: 20,
-    gap: 20,
-  },
-  reviewsCountItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 8,
-  },
-  reviewsCountEmoji: {
-    fontSize: 28,
-  },
-  reviewsCountValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#1A1A1A',
-  },
-  reviewsCountLabel: {
+  sectionCaption: {
     fontSize: 12,
-    color: '#666',
-    fontWeight: '600',
-    textAlign: 'center',
+    lineHeight: 19,
+    color: C.muted,
+    marginTop: 6,
+    marginBottom: 12,
   },
-
-  // Activity Card
-  activityCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    gap: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
+  panel: { backgroundColor: C.white, borderRadius: 18, overflow: "hidden" },
+  statusItem: { padding: 16, gap: 10, minHeight: 72 },
+  borderTop: { borderTopWidth: 1, borderColor: C.line },
+  dot: { width: 9, height: 9, borderRadius: 4 },
+  statusNumber: {
+    fontSize: 19,
+    fontWeight: "700",
+    color: C.ink,
+    fontVariant: ["tabular-nums"],
   },
-  activityItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
+  percent: { width: 35, textAlign: "right", color: C.muted, fontSize: 12 },
+  progressTrack: {
+    height: 4,
+    borderRadius: 3,
+    backgroundColor: "#F0F4F3",
+    overflow: "hidden",
   },
-  activityIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  activityEmoji: {
-    fontSize: 28,
-  },
-  activityContent: {
+  footnote: { color: C.muted, fontSize: 11, lineHeight: 18, marginTop: 8 },
+  catalogGrid: { gap: 12 },
+  gridRow: { flexDirection: "row", gap: 12 },
+  catalogCard: {
     flex: 1,
+    minWidth: 0,
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: C.white,
+    gap: 8,
   },
-  activityValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#1A1A1A',
-    marginBottom: 4,
+  catalogValue: {
+    fontSize: 27,
+    fontWeight: "700",
+    color: C.ink,
+    fontVariant: ["tabular-nums"],
   },
-  activityLabel: {
-    fontSize: 14,
-    color: '#666',
-    fontWeight: '600',
+  monthToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    padding: 18,
+    minHeight: 76,
   },
+  monthContent: { padding: 18, paddingTop: 0 },
+  definition: { flexDirection: "row", gap: 8 },
+  updated: {
+    color: C.muted,
+    fontSize: 11,
+    lineHeight: 18,
+    textAlign: "center",
+  },
+  empty: { padding: 18, gap: 6, backgroundColor: C.white, borderRadius: 16 },
+  error: {
+    flexDirection: "row",
+    gap: 10,
+    padding: 16,
+    backgroundColor: "#FFF0ED",
+    borderRadius: 16,
+  },
+  errorText: { fontSize: 14, lineHeight: 21, color: C.danger },
+  retry: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
+  link: { fontSize: 14, color: C.teal, fontWeight: "600" },
+  skeleton: { borderRadius: 18, backgroundColor: "#E2EAE7" },
 });
