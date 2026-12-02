@@ -8,6 +8,7 @@ const aiUsageSchema = new mongoose.Schema(
     durationMs: { type: Number, required: true, min: 0 },
     estimatedInputTokens: { type: Number, required: true, min: 0 },
     estimatedOutputTokens: { type: Number, required: true, min: 0 },
+    estimatedCostUsd: { type: Number, default: 0, min: 0 },
     errorCode: String,
   },
   { timestamps: true }

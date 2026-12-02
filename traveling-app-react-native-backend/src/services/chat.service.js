@@ -4,6 +4,10 @@ const tourService = require('./tour.service');
 const config = require('../config/config');
 const logger = require('../config/logger');
 
+const retrievalCache = new Map();
+const RETRIEVAL_TTL_MS = 60 * 1000;
+const MAX_CACHE_ENTRIES = 100;
+
 const suggestions = ['Tour biển còn chỗ dưới 5 triệu', 'Tìm tour cho 2 người', 'So sánh tour nổi bật', 'Hướng dẫn đặt tour'];
 const normalize = (value) =>
   value
@@ -13,6 +17,15 @@ const normalize = (value) =>
     .replace(/đ/g, 'd');
 const money = (value) => `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
 const getStatus = () => ({ mode: config.chat.apiKey ? 'gemini' : 'catalog', suggestions });
+
+const cached = async (key, loader) => {
+  const existing = retrievalCache.get(key);
+  if (existing && existing.expiresAt > Date.now()) return existing.value;
+  const value = await loader();
+  if (retrievalCache.size >= MAX_CACHE_ENTRIES) retrievalCache.delete(retrievalCache.keys().next().value);
+  retrievalCache.set(key, { value, expiresAt: Date.now() + RETRIEVAL_TTL_MS });
+  return value;
+};
 
 const extractIntent = async (message, knownDestinations) => {
   const normalized = normalize(message);
@@ -172,7 +185,7 @@ const respond = async (message, history = [], context = {}) => {
   const startedAt = Date.now();
   let candidates;
   if (typeof Tour.distinct === 'function') {
-    const destinations = await Tour.distinct('destination');
+    const destinations = await cached('destinations', () => Tour.distinct('destination'));
     const previousIntent = await extractIntent(history.map((turn) => turn.content).join(' '), destinations);
     const currentIntent = await extractIntent(message, destinations);
     const intent = {
@@ -180,7 +193,9 @@ const respond = async (message, history = [], context = {}) => {
       ...Object.fromEntries(Object.entries(currentIntent).filter(([, value]) => value !== undefined)),
     };
     intent.availableOnly = true;
-    const result = await tourService.searchTours(intent, { limit: 12, page: 1, sortBy: 'rating:desc' });
+    const result = await cached(`tours:${JSON.stringify(intent)}`, () =>
+      tourService.searchTours(intent, { limit: 12, page: 1, sortBy: 'rating:desc' })
+    );
     candidates = result.results;
   } else {
     // Lightweight fallback for isolated adapters/tests that expose only find().
@@ -231,13 +246,18 @@ Trả JSON gồm reply và tối đa 3 tourIds thuộc CATALOG. CATALOG: ${JSON.
       notice = 'Gemini tạm thời gián đoạn. Tripi đang dùng dữ liệu tour trực tiếp.';
     }
   }
+  const estimatedInputTokens = Math.ceil((message.length + JSON.stringify(candidates).length) / 4);
+  const estimatedOutputTokens = Math.ceil(reply.length / 4);
+  const inputRate = Number(process.env.GEMINI_INPUT_USD_PER_1M || 0);
+  const outputRate = Number(process.env.GEMINI_OUTPUT_USD_PER_1M || 0);
   await recordUsage({
     userId: context.userId,
     mode,
     success: !errorCode,
     durationMs: Date.now() - startedAt,
-    estimatedInputTokens: Math.ceil((message.length + JSON.stringify(candidates).length) / 4),
-    estimatedOutputTokens: Math.ceil(reply.length / 4),
+    estimatedInputTokens,
+    estimatedOutputTokens,
+    estimatedCostUsd: (estimatedInputTokens * inputRate + estimatedOutputTokens * outputRate) / 1000000,
     errorCode,
   });
   return { reply, mode, notice, suggestions, tours: recommended.map(toCard) };
@@ -283,10 +303,20 @@ const getMetrics = async () => {
         averageDurationMs: { $avg: '$durationMs' },
         estimatedInputTokens: { $sum: '$estimatedInputTokens' },
         estimatedOutputTokens: { $sum: '$estimatedOutputTokens' },
+        estimatedCostUsd: { $sum: '$estimatedCostUsd' },
       },
     },
   ]);
-  return summary || { requests: 0, errors: 0, averageDurationMs: 0, estimatedInputTokens: 0, estimatedOutputTokens: 0 };
+  return (
+    summary || {
+      requests: 0,
+      errors: 0,
+      averageDurationMs: 0,
+      estimatedInputTokens: 0,
+      estimatedOutputTokens: 0,
+      estimatedCostUsd: 0,
+    }
+  );
 };
 
 module.exports = { getStatus, respond, respondForUser, getHistory, clearHistory, getMetrics, selectTours, extractIntent };
