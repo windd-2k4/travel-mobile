@@ -28,7 +28,7 @@ Hai ảnh nền do người dùng cung cấp được lưu trong frontend tại 
 
 API bổ sung `bookingTrend` và `trendScope`; không đổi schema và không cần migration. Frontend tương thích API cũ bằng cách ẩn biểu đồ khi thiếu chuỗi dữ liệu. Cần khởi động lại backend để thấy biểu đồ mới.
 
-Nền sáng, navy cho điều hướng, teal cho tác vụ/chỉ số chính; màu trạng thái đi cùng chữ. Icon thống nhất Ionicons. Số liệu dùng tabular numbers. Có loading skeleton, lỗi và nút thử lại, trạng thái rỗng, làm mới, xác nhận đăng xuất. Các đường dẫn tới màn hình quản lý hiện có được giữ; đợt này thiết kế lại trang tổng quan, không thay toàn bộ màn hình CRUD.
+Nền mint sáng, teal cho tác vụ/chỉ số chính, bóng đổ xanh nhẹ; màu trạng thái đi cùng chữ. Icon thống nhất Ionicons. Số liệu dùng tabular numbers. Có loading, lỗi và nút thử lại, trạng thái rỗng, làm mới, xác nhận đăng xuất. Dashboard và tám màn hình quản trị dùng cùng phong cách; giữ đường dẫn và các thao tác dữ liệu hiện có.
 
 Tham khảo cách tổ chức chỉ số, bộ lọc và thời điểm cập nhật của [Perk Travel reporting](https://support.perk.com/hc/en-us/articles/26987524275100-Explore-travel-reporting); nội dung và công thức được điều chỉnh theo mô hình dữ liệu Travel Mobile.
 
@@ -57,6 +57,8 @@ Giao diện mobile được kiểm tra qua giả lập viewport 375×667, 393×8
 
 ## Báo cáo thống kê `/admin/statistics`
 
+Thẻ tiền được thu gọn, hai chỉ số đơn/khách trình bày trên một hàng. Trạng thái đặt tour dùng lưới hai cột trên điện thoại dọc, bốn cột khi xoay ngang. Khối tiền và chỉ số đặt cạnh nhau ở chiều ngang. Công thức và biểu đồ tháng nằm trong các mục mở rộng để tránh chiếm phần lớn màn hình ban đầu.
+
 Trang báo cáo dùng cùng `getDashboard` và API tổng hợp với dashboard, bao gồm kiểm tra tài khoản admin, hủy request cũ khi đổi bộ lọc/rời trang, loading, lỗi/thử lại, làm mới và trạng thái không có đơn/đánh giá. Không còn tải 1.000 bản ghi của từng loại về điện thoại để cộng.
 
 Lưới chỉ số dùng các hàng flex hai cột, không lưu `Dimensions.get('window')` tại thời điểm import. Header và safe area phù hợp mobile; chiều ngang đặt khối tiền và chỉ số cạnh nhau. Dùng chung `MobileRevenueChart` với dashboard để hiển thị số tiền theo tháng.
@@ -64,3 +66,17 @@ Lưới chỉ số dùng các hàng flex hai cột, không lưu `Dimensions.get(
 Đã bỏ các nhãn tăng trưởng “+0 tuần này”: API danh sách hiện loại bỏ `createdAt` qua plugin toJSON, nên trước đây các phép lọc tuần đó không có dữ liệu hợp lệ. Chỉ số danh mục/điểm đánh giá ghi rõ là tổng hệ thống, không phụ thuộc bộ lọc thời gian. Tiền đã thanh toán và giá trị đặt tour là hai số riêng theo cùng định nghĩa ở trên.
 
 Đối chiếu dữ liệu demo: 25.300.000đ đã thanh toán, 37.750.000đ giá trị đặt tour, 3 đơn và 5 lượt khách. Kiểm tra trực tiếp bộ lọc, lưới hai cột và xu hướng trên viewport 375×667, 393×852, 852×393.
+
+## Đồng bộ các màn hình quản trị
+
+Phạm vi: báo cáo, phân tích, khách hàng, đơn đặt tour, duyệt đặt tour, khách sạn, dịch vụ và đánh giá. `AdminMobileUi.tsx` cung cấp nền, header, màu, bóng đổ, khung cuộn, loader, tiêu đề đóng modal và khung tránh bàn phím. Các danh sách dùng chung `createAdminListStyles` cho thẻ, bộ lọc và form. Chỉ header gọn ở lại trên cùng; bộ lọc, thống kê và danh sách cuộn cùng nhau, kể cả trên điện thoại xoay ngang. Trạng thái tải không thay ô tìm kiếm bằng cả màn hình spinner.
+
+Form thêm/sửa giới hạn chiều cao theo viewport, cuộn nội dung và có nút đóng ở đầu. Khung modal tôn trọng safe area và tránh bàn phím trên native. Nút hành động có vai trò truy cập, bộ lọc/vùng chạm chính tối thiểu 44px. Ngày tạo không có trong dữ liệu trả về được ẩn; ngày không hợp lệ không còn hiển thị `Invalid Date`.
+
+Phân tích đánh giá đếm số bản ghi thực theo sao, loại đánh giá và loại dịch vụ; đã bỏ `Math.random()` từng dùng để dựng số lượng đánh giá. Điểm và phân bổ được ghi rõ phạm vi dữ liệu tải về (tối đa 1.000 đánh giá/dịch vụ). Tổng danh mục dùng `totalResults`; danh sách khách sạn nổi bật được API sắp theo điểm và giới hạn 5 bản ghi. Màn hình phân tích bỏ qua cache đánh giá công khai có khóa không chứa page/limit, nên kéo làm mới lấy trực tiếp dữ liệu mới.
+
+### Ảnh tour trong đơn đặt
+
+`AdminTourPreview.tsx` hiển thị ảnh thu nhỏ 64×64 cạnh tên và điểm đến trên `/admin/bookings` và `/admin/tours`. Dùng `tourId.images` đã được API booking populate, không phát sinh yêu cầu lấy từng tour. Khi ảnh đầu lỗi, thử ảnh kế tiếp; khi không có ảnh khả dụng, hiện khung ảnh thay thế. Thẻ vẫn mở chi tiết và giữ các thao tác xử lý đơn. Mã đơn ngắn dùng sáu ký tự cuối để phân biệt các đơn demo có cùng tiền tố.
+
+Kiểm tra giao diện qua Chrome trên viewport 375×667, 393×852 và 852×393: danh sách, ảnh tour, bộ lọc, mở/đóng form và cuộn trang. Kiểm tra TypeScript và xuất bundle Android/iOS tại `.expo/admin-suite-final-check`. Chưa kiểm thử bàn phím hoặc runtime trên điện thoại thật; kiểm tra browser không thay thế kiểm tra thiết bị.
