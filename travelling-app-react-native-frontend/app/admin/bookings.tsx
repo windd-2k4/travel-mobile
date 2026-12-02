@@ -13,7 +13,7 @@ import {
   Modal,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import api from '../../services/api';
 
 interface Booking {
@@ -45,6 +45,7 @@ type StatusFilter = 'all' | 'pending' | 'confirmed' | 'cancelled' | 'completed';
 
 export default function AdminBookingsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ bookingId?: string; status?: string }>();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [filteredBookings, setFilteredBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -53,6 +54,20 @@ export default function AdminBookingsScreen() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
+
+  useEffect(() => {
+    if (['all', 'pending', 'confirmed', 'cancelled', 'completed'].includes(params.status || '')) setStatusFilter(params.status as StatusFilter);
+  }, [params.status]);
+
+  useEffect(() => {
+    if (!params.bookingId) return;
+    let active = true;
+    // Fetch by ID so links from departures work even outside the first list page.
+    api.get(`/bookings/${params.bookingId}`).then(({ data }) => {
+      if (active) { setSelectedBooking(data); setShowDetailModal(true); }
+    }).catch(() => { if (active) Alert.alert('Lỗi', 'Không thể tải đơn đặt tour được chọn.'); });
+    return () => { active = false; };
+  }, [params.bookingId]);
 
   useEffect(() => {
     loadBookings();
@@ -69,7 +84,6 @@ export default function AdminBookingsScreen() {
         params: {
           sortBy: 'createdAt:desc',
           limit: 100,
-          populate: 'userId,tourId,hotelId',
         },
       });
       setBookings(response.data.results);
@@ -295,7 +309,7 @@ export default function AdminBookingsScreen() {
                     <Text style={styles.statusBadgeText}>{getStatusLabel(booking.status)}</Text>
                   </View>
                 </View>
-                <Text style={styles.bookingDate}>📅 {formatDate(booking.createdAt)}</Text>
+                <Text style={styles.bookingDate}>Khởi hành: {formatDate(booking.startDate)}</Text>
               </View>
 
               <View style={styles.bookingInfo}>
@@ -590,12 +604,15 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   filterContainer: {
+    flexGrow: 0,
+    flexShrink: 0,
     backgroundColor: 'transparent',
     paddingHorizontal: 20,
     paddingBottom: 12,
   },
   filterContent: {
     gap: 10,
+    alignItems: 'center',
   },
   filterTab: {
     paddingVertical: 10,
