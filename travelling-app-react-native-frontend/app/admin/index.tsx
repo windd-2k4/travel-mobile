@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -35,6 +36,7 @@ import {
   compactMoney,
   formatDate,
 } from "../../components/admin/DashboardCharts";
+import MobileAdminDashboard from "../../components/admin/MobileAdminDashboard";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 const menu: { label: string; icon: IconName; route: string; group?: string }[] =
@@ -113,7 +115,9 @@ function Action({
 }
 export default function AdminDashboardScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const mobileLayout =
+    Platform.OS !== "web" || width < 1000 || Math.min(width, height) < 600;
   const desktop = width >= 1100,
     phone = width < 700;
   const [user, setUser] = useState<{ name: string; role: string } | null>(null);
@@ -177,6 +181,22 @@ export default function AdminDashboardScreen() {
   useEffect(() => {
     if (desktop) setDrawer(false);
   }, [desktop]);
+
+  if (mobileLayout) {
+    return (
+      <MobileAdminDashboard
+        user={user}
+        data={data}
+        period={period}
+        loading={loading}
+        refreshing={refreshing}
+        error={error}
+        onPeriodChange={setPeriod}
+        onRefresh={() => load(true)}
+        onRetry={() => load()}
+      />
+    );
+  }
 
   const sidebar = (
     <View style={s.sidebar}>
@@ -451,9 +471,10 @@ export default function AdminDashboardScreen() {
                     {[
                       {
                         label: "Tiền đã thanh toán",
-                        value: width < 1250
-                          ? compactMoney(data.summary.paid)
-                          : money(data.summary.paid),
+                        value:
+                          width < 1250
+                            ? compactMoney(data.summary.paid)
+                            : money(data.summary.paid),
                         detail: "Đã trả tiền, không gồm đơn hủy",
                         icon: "wallet-outline" as IconName,
                         primary: true,
@@ -475,9 +496,10 @@ export default function AdminDashboardScreen() {
                       },
                       {
                         label: "Giá trị đặt tour",
-                        value: width < 1250
-                          ? compactMoney(data.summary.booked)
-                          : money(data.summary.booked),
+                        value:
+                          width < 1250
+                            ? compactMoney(data.summary.booked)
+                            : money(data.summary.booked),
                         detail: "Bao gồm đơn chưa thanh toán",
                         icon: "trending-up-outline" as IconName,
                       },
