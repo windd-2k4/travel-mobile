@@ -46,3 +46,13 @@ npx expo export --platform ios --output-dir .expo/admin-ios-check
 ```
 
 Giao diện mobile được kiểm tra qua giả lập viewport 375×667, 393×852 và chiều ngang trên Chrome. Kiểm tra bundle không thay thế kiểm thử trên thiết bị Android/iOS thật.
+
+## Báo cáo thống kê `/admin/statistics`
+
+Trang báo cáo dùng cùng `getDashboard` và API tổng hợp với dashboard, bao gồm kiểm tra tài khoản admin, hủy request cũ khi đổi bộ lọc/rời trang, loading, lỗi/thử lại, làm mới và trạng thái không có đơn/đánh giá. Không còn tải 1.000 bản ghi của từng loại về điện thoại để cộng.
+
+Lưới chỉ số dùng các hàng flex hai cột, không lưu `Dimensions.get('window')` tại thời điểm import. Header và safe area phù hợp mobile; chiều ngang đặt khối tiền và chỉ số cạnh nhau. Dùng chung `MobileRevenueChart` với dashboard để hiển thị số tiền theo tháng.
+
+Đã bỏ các nhãn tăng trưởng “+0 tuần này”: API danh sách hiện loại bỏ `createdAt` qua plugin toJSON, nên trước đây các phép lọc tuần đó không có dữ liệu hợp lệ. Chỉ số danh mục/điểm đánh giá ghi rõ là tổng hệ thống, không phụ thuộc bộ lọc thời gian. Tiền đã thanh toán và giá trị đặt tour là hai số riêng theo cùng định nghĩa ở trên.
+
+Đối chiếu dữ liệu demo: 25.300.000đ đã thanh toán, 37.750.000đ giá trị đặt tour, 3 đơn và 5 lượt khách. Kiểm tra trực tiếp bộ lọc, lưới hai cột và xu hướng trên viewport 375×667, 393×852, 852×393.
