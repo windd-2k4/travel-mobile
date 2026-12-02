@@ -66,6 +66,8 @@ npm run lint
 
 Frontend dùng Expo/TypeScript; chạy `npx tsc --noEmit` sau khi cài dependencies để kiểm tra kiểu.
 
+Ảnh đại diện có thể chọn, xem trước, lưu và xóa trong hồ sơ. Xem [AVATARS.md](AVATARS.md) về cài đặt, lưu trữ Docker và kiểm thử.
+
 ## Cấu hình production
 
 Không commit `.env`. Trước khi triển khai, thay `JWT_SECRET`, cấu hình SMTP nếu cần gửi email, đặt `EXPO_PUBLIC_API_URL` trỏ đến API HTTPS và dùng MongoDB có xác thực.
