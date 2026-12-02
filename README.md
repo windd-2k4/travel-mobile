@@ -54,6 +54,8 @@ Có thể dùng `start.ps1` trong thư mục frontend để khởi động Expo 
 
 ## Kiểm tra
 
+Trang admin tổng quan đã có bộ lọc thời gian, biểu đồ, bảng đặt tour và menu responsive. Xem [ADMIN_DASHBOARD.md](ADMIN_DASHBOARD.md) để biết định nghĩa chỉ số và cách kiểm tra API quản trị.
+
 ```powershell
 cd traveling-app-react-native-backend
 npm test
