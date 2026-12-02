@@ -29,7 +29,7 @@ const getBooking = catchAsync(async (req, res) => {
 });
 
 const updateBooking = catchAsync(async (req, res) => {
-  const booking = await bookingService.updateBookingById(req.params.bookingId, req.body);
+  const booking = await bookingService.updateBookingById(req.params.bookingId, req.body, req.user.id);
   res.send(booking);
 });
 
@@ -51,7 +51,7 @@ const cancelBooking = catchAsync(async (req, res) => {
 });
 
 const confirmBooking = catchAsync(async (req, res) => {
-  const booking = await bookingService.confirmBooking(req.params.bookingId);
+  const booking = await bookingService.confirmBooking(req.params.bookingId, req.user.id);
   res.send(booking);
 });
 

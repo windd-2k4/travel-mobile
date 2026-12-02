@@ -23,15 +23,42 @@ const calculateBookingTotal = async (bookingBody) => {
   }
 
   const startDate = new Date(bookingBody.startDate);
-  const endDate = new Date(bookingBody.endDate);
+  let endDate = bookingBody.endDate ? new Date(bookingBody.endDate) : null;
+  let departureId;
+  if (tour.departures && tour.departures.length) {
+    const departure = tour.departures.find(
+      (item) => new Date(item.startDate).toISOString().slice(0, 10) === startDate.toISOString().slice(0, 10)
+    );
+    if (!departure) throw new ApiError(httpStatus.BAD_REQUEST, 'Ngày khởi hành không thuộc lịch đang mở của tour');
+    const reserved = await Booking.aggregate([
+      {
+        $match: {
+          tourId: tour._id,
+          status: { $ne: 'cancelled' },
+          startDate: {
+            $gte: new Date(`${startDate.toISOString().slice(0, 10)}T00:00:00.000Z`),
+            $lt: new Date(`${startDate.toISOString().slice(0, 10)}T23:59:59.999Z`),
+          },
+        },
+      },
+      { $group: { _id: null, seats: { $sum: '$numberOfPeople' } } },
+    ]);
+    const availableSeats = departure.capacity - (reserved[0]?.seats || 0);
+    if (availableSeats < bookingBody.numberOfPeople) {
+      throw new ApiError(httpStatus.CONFLICT, `Đợt khởi hành chỉ còn ${Math.max(0, availableSeats)} chỗ`);
+    }
+    endDate = new Date(departure.endDate);
+    departureId = departure._id;
+  }
+  if (!endDate || Number.isNaN(endDate.getTime()) || endDate < startDate) {
+    throw new ApiError(httpStatus.BAD_REQUEST, 'Ngày kết thúc không hợp lệ');
+  }
   const nights = hotel ? Math.max(1, Math.ceil((endDate - startDate) / (24 * 60 * 60 * 1000))) : 0;
   const servicesTotal = services.reduce((total, service) => total + service.price, 0);
   const totalPrice =
-    tour.pricePerPerson * bookingBody.numberOfPeople +
-    (hotel ? hotel.pricePerNight * nights : 0) +
-    servicesTotal;
+    tour.pricePerPerson * bookingBody.numberOfPeople + (hotel ? hotel.pricePerNight * nights : 0) + servicesTotal;
 
-  return { totalPrice, nights };
+  return { totalPrice, nights, endDate, departureId };
 };
 
 /**
@@ -41,16 +68,19 @@ const calculateBookingTotal = async (bookingBody) => {
  * @returns {Promise<Booking>}
  */
 const createBooking = async (userId, bookingBody) => {
-  const { totalPrice } = await calculateBookingTotal(bookingBody);
+  const { totalPrice, endDate, departureId } = await calculateBookingTotal(bookingBody);
   const booking = await Booking.create({
     ...bookingBody,
     userId,
     totalPrice,
+    endDate,
+    departureId,
     status: 'pending',
     paymentStatus: 'unpaid',
+    statusHistory: [{ status: 'pending', changedBy: userId, note: 'Đơn đặt tour được tạo' }],
   });
   const populatedBooking = await booking.populate(['userId', 'tourId', 'hotelId', 'services']);
-  
+
   // Send notification to user about successful booking creation
   try {
     await notificationService.createBookingNotification(
@@ -64,7 +94,7 @@ const createBooking = async (userId, bookingBody) => {
   } catch (error) {
     console.error('Error sending booking creation notification:', error);
   }
-  
+
   // Send confirmation email (non-blocking for booking)
   try {
     const user = populatedBooking.userId;
@@ -111,16 +141,16 @@ const queryBookings = async (filter, options) => {
         { phone: { $regex: search, $options: 'i' } },
       ],
     }).select('_id');
-    
+
     // Search in Tour collection
     const tours = await Tour.find({
       name: { $regex: search, $options: 'i' },
     }).select('_id');
-    
+
     // Add userId and tourId to filter with $or
-    const userIds = users.map(u => u._id);
-    const tourIds = tours.map(t => t._id);
-    
+    const userIds = users.map((u) => u._id);
+    const tourIds = tours.map((t) => t._id);
+
     if (userIds.length > 0 || tourIds.length > 0) {
       restFilter.$or = [];
       if (userIds.length > 0) {
@@ -163,16 +193,20 @@ const getBookingById = async (id) => {
  * @param {Object} updateBody
  * @returns {Promise<Booking>}
  */
-const updateBookingById = async (bookingId, updateBody) => {
+const updateBookingById = async (bookingId, updateBody, changedBy) => {
   const booking = await getBookingById(bookingId);
   if (!booking) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Booking not found');
   }
-  
+
   const oldStatus = booking.status;
-  Object.assign(booking, updateBody);
+  const { statusNote, ...changes } = updateBody;
+  Object.assign(booking, changes);
+  if (changes.status && changes.status !== oldStatus) {
+    booking.statusHistory.push({ status: changes.status, changedBy, note: statusNote });
+  }
   await booking.save();
-  
+
   // Send notification if status changed to cancelled by admin
   if (oldStatus !== 'cancelled' && updateBody.status === 'cancelled') {
     try {
@@ -188,7 +222,7 @@ const updateBookingById = async (bookingId, updateBody) => {
       console.error('Error sending cancellation notification:', error);
     }
   }
-  
+
   return booking;
 };
 
@@ -218,26 +252,31 @@ const cancelBooking = async (bookingId, userId, userRole) => {
   if (!booking) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Booking not found');
   }
-  
+
   console.log('🔍 Cancel booking debug:');
   console.log('  - bookingId:', bookingId);
   console.log('  - userId:', userId);
   console.log('  - userRole:', userRole);
   console.log('  - booking.userId:', booking.userId.toString());
   console.log('  - Match:', booking.userId.toString() === userId.toString());
-  
+
   // Admin can cancel any booking, user can only cancel their own
   if (userRole !== 'admin' && booking.userId.toString() !== userId.toString()) {
     throw new ApiError(httpStatus.FORBIDDEN, 'You can only cancel your own bookings');
   }
-  
+
   if (booking.status === 'cancelled' || booking.status === 'completed') {
     throw new ApiError(httpStatus.BAD_REQUEST, `Cannot cancel a ${booking.status} booking`);
   }
-  
+
   booking.status = 'cancelled';
+  booking.statusHistory.push({
+    status: 'cancelled',
+    changedBy: userId,
+    note: userRole === 'admin' ? 'Quản trị viên hủy đơn' : 'Khách hàng hủy đơn',
+  });
   await booking.save();
-  
+
   // Send notification to user about booking cancellation
   try {
     const populatedBooking = await booking.populate(['userId', 'tourId']);
@@ -253,7 +292,7 @@ const cancelBooking = async (bookingId, userId, userRole) => {
   } catch (error) {
     console.error('Error sending booking cancellation notification:', error);
   }
-  
+
   return booking;
 };
 
@@ -262,7 +301,7 @@ const cancelBooking = async (bookingId, userId, userRole) => {
  * @param {ObjectId} bookingId
  * @returns {Promise<Booking>}
  */
-const confirmBooking = async (bookingId) => {
+const confirmBooking = async (bookingId, changedBy) => {
   const booking = await getBookingById(bookingId);
   if (!booking) {
     throw new ApiError(httpStatus.NOT_FOUND, 'Booking not found');
@@ -271,8 +310,9 @@ const confirmBooking = async (bookingId) => {
     throw new ApiError(httpStatus.BAD_REQUEST, 'Only pending bookings can be confirmed');
   }
   booking.status = 'confirmed';
+  booking.statusHistory.push({ status: 'confirmed', changedBy, note: 'Đơn đã được xác nhận' });
   await booking.save();
-  
+
   // Send notification to user
   try {
     await notificationService.createBookingNotification(
@@ -287,18 +327,22 @@ const confirmBooking = async (bookingId) => {
     console.error('Error sending confirmation notification:', error);
     // Don't fail the booking confirmation if notification fails
   }
-  
+
   // Send confirmation email
   try {
     const user = booking.userId;
     const tour = booking.tourId;
-    await emailService.sendBookingStatusUpdateEmail(user.email, {
-      userName: user.name,
-      bookingId: booking._id.toString(),
-      tourName: tour?.name || 'Tour',
-      startDate: booking.startDate ? new Date(booking.startDate).toLocaleDateString('vi-VN') : '',
-      numberOfPeople: booking.numberOfPeople,
-    }, 'confirmed');
+    await emailService.sendBookingStatusUpdateEmail(
+      user.email,
+      {
+        userName: user.name,
+        bookingId: booking._id.toString(),
+        tourName: tour?.name || 'Tour',
+        startDate: booking.startDate ? new Date(booking.startDate).toLocaleDateString('vi-VN') : '',
+        numberOfPeople: booking.numberOfPeople,
+      },
+      'confirmed'
+    );
   } catch (err) {
     console.error('Error sending confirmation email:', err);
   }
