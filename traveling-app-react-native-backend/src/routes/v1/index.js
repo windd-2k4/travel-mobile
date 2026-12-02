@@ -10,10 +10,12 @@ const notificationRoute = require('./notification.route');
 const docsRoute = require('./docs.route');
 const config = require('../../config/config');
 const chatRoute = require('./chat.route');
+const dashboardRoute = require('./dashboard.route');
 
 const router = express.Router();
 
 const defaultRoutes = [
+  { path: '/admin/dashboard', route: dashboardRoute },
   { path: '/chat', route: chatRoute },
   {
     path: '/auth',
