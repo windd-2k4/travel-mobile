@@ -54,6 +54,8 @@ Có thể dùng `start.ps1` trong thư mục frontend để khởi động Expo 
 
 ## Kiểm tra
 
+Để chỉ tạo/cập nhật hai tài khoản demo, cấu hình `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_USER_EMAIL`, `SEED_USER_PASSWORD` trong `.env` backend rồi chạy `npm run seed:accounts` tại thư mục backend. Lệnh này giữ ID tài khoản demo cũ và dữ liệu booking/review/thông báo; chạy lại không nhân bản tài khoản. `npm run seed` cũng dùng cùng cấu hình. Không đưa email cá nhân hoặc mật khẩu thực vào mã nguồn/repository.
+
 Trang admin tổng quan đã có bộ lọc thời gian, biểu đồ, bảng đặt tour và menu responsive. Xem [ADMIN_DASHBOARD.md](ADMIN_DASHBOARD.md) để biết định nghĩa chỉ số và cách kiểm tra API quản trị.
 
 ```powershell
