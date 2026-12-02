@@ -14,3 +14,7 @@ module.exports.message = {
       .default([]),
   }),
 };
+
+module.exports.authenticatedMessage = {
+  body: Joi.object({ message: Joi.string().trim().min(1).max(2000).required() }),
+};
