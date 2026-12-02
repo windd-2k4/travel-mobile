@@ -14,7 +14,9 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { getTourById, getTours, Tour } from '../services/tourService';
+import { addRecentTour, toggleComparison, toggleFavorite } from '../services/travelPreferences';
 
 const { width } = Dimensions.get('window');
 
@@ -29,6 +31,8 @@ export default function TourDetailScreen() {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [relatedTours, setRelatedTours] = useState<Tour[]>([]);
   const [loadingRelated, setLoadingRelated] = useState(false);
+  const [favorite, setFavorite] = useState(false);
+  const [compared, setCompared] = useState(false);
 
   const additionalInfo = [
     { icon: '✈️', title: 'Phương tiện', content: 'Máy bay + Xe du lịch đời mới' },
@@ -55,6 +59,9 @@ export default function TourDetailScreen() {
       setIsLoading(true);
       const data = await getTourById(tourId);
       setTour(data);
+      const preferences = await addRecentTour(tourId);
+      setFavorite(preferences.favorites.includes(tourId));
+      setCompared(preferences.comparison.includes(tourId));
       
       // Load related tours based on same destination
       loadRelatedTours(data.destination);
@@ -174,13 +181,13 @@ export default function TourDetailScreen() {
         )}
 
         {/* Back Button */}
-        <TouchableOpacity style={[styles.backButton, { top: insets.top + 10 }]} onPress={() => router.back()}>
-          <Text style={styles.backButtonText}>←</Text>
+        <TouchableOpacity accessibilityLabel="Quay lại" style={[styles.backButton, { top: insets.top + 10 }]} onPress={() => router.back()}>
+          <Ionicons name="arrow-back" size={22} color="#102F2B" />
         </TouchableOpacity>
 
         {/* Share Button */}
-        <TouchableOpacity style={[styles.shareButton, { top: insets.top + 10 }]} onPress={handleShare}>
-          <Text style={styles.shareButtonText}>⤤</Text>
+        <TouchableOpacity accessibilityLabel="Chia sẻ tour" style={[styles.shareButton, { top: insets.top + 10 }]} onPress={handleShare}>
+          <Ionicons name="share-outline" size={22} color="#102F2B" />
         </TouchableOpacity>
       </View>
 
@@ -207,9 +214,14 @@ export default function TourDetailScreen() {
             <Text style={styles.priceValue}>{formatPrice(tour.pricePerPerson)}</Text>
             <Text style={styles.priceNote}>/ người</Text>
           </View>
-          <TouchableOpacity style={styles.favoriteButton}>
-            <Text style={styles.favoriteIcon}>🤍</Text>
-          </TouchableOpacity>
+          <View style={styles.detailActions}>
+            <TouchableOpacity accessibilityLabel={compared ? 'Bỏ khỏi so sánh' : 'Thêm vào so sánh'} style={styles.favoriteButton} onPress={async () => { try { const value = await toggleComparison(tour.id); setCompared(value.comparison.includes(tour.id)); } catch (cause: any) { Alert.alert('So sánh tour', cause.message); } }}>
+              <Ionicons name={compared ? 'checkmark-circle' : 'git-compare-outline'} size={24} color="#087F6D" />
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityLabel={favorite ? 'Bỏ yêu thích' : 'Thêm vào yêu thích'} style={styles.favoriteButton} onPress={async () => { const value = await toggleFavorite(tour.id); setFavorite(value.favorites.includes(tour.id)); }}>
+              <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={26} color={favorite ? '#D64545' : '#087F6D'} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Mô tả tour */}
@@ -509,6 +521,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+  },
+  detailActions: {
+    flexDirection: 'row',
+    gap: 10,
   },
   favoriteIcon: {
     fontSize: 24,

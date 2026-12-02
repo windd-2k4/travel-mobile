@@ -8,6 +8,8 @@ export interface Tour {
   description?: string;
   destination: string;
   duration: string;
+  durationDays?: number;
+  category?: 'beach' | 'mountain' | 'heritage' | 'city' | 'adventure' | 'family' | 'other';
   pricePerPerson: number;
   itinerary: {
     day: number;
@@ -16,15 +18,37 @@ export interface Tour {
   images: string[];
   includedServices: string[];
   hotels: string[] | Hotel[]; // Can be populated
+  departures?: TourDeparture[];
+  nextDeparture?: TourDeparture | null;
+  rating?: number;
+  reviewCount?: number;
+  isAvailable?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TourDeparture {
+  id?: string;
+  _id?: string;
+  startDate: string;
+  endDate: string;
+  capacity: number;
+  availableSeats: number;
 }
 
 export interface GetToursParams {
   destination?: string;
   name?: string;
+  query?: string;
+  category?: string;
   minPrice?: number;
   maxPrice?: number;
+  minDuration?: number;
+  maxDuration?: number;
+  minRating?: number;
+  date?: string;
+  people?: number;
+  availableOnly?: boolean;
   sortBy?: string;
   limit?: number;
   page?: number;

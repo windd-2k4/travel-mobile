@@ -1,721 +1,129 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Image,
-  TouchableOpacity,
-  ActivityIndicator,
-  RefreshControl,
-  Dimensions,
-  TextInput,
-  Modal,
-} from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { getTours, Tour } from '../services/tourService';
-import { Ionicons, MaterialIcons } from '@expo/vector-icons';
+import React, { useCallback, useEffect, useState } from "react";
+import { Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { Ionicons } from "@expo/vector-icons";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+import { searchTours, Tour } from "../services/tourService";
+import { getTravelPreferences, toggleComparison, toggleFavorite, TravelPreferences } from "../services/travelPreferences";
+import { LoadingCards, StatePanel, TourCard, travelColors, travelShadow } from "../components/customer/CustomerUi";
 
-const { width } = Dimensions.get('window');
+type Filters = { category: string; maxPrice?: number; maxDuration?: number; minRating?: number; sortBy: string };
+const initialFilters: Filters = { category: "all", sortBy: "rating:desc" };
+const categories = [
+  ["all", "Tất cả", "apps-outline"], ["beach", "Biển", "sunny-outline"],
+  ["mountain", "Núi", "trail-sign-outline"], ["heritage", "Di sản", "business-outline"],
+  ["family", "Gia đình", "people-outline"], ["adventure", "Khám phá", "compass-outline"],
+] as const;
 
 export default function AllToursScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams();
-  const category = params.category as string;
-  const searchQueryParam = params.query as string;
-  
+  const params = useLocalSearchParams<{ query?: string; destination?: string; budget?: string; people?: string; date?: string }>();
+  const [query, setQuery] = useState(params.query || params.destination || "");
+  const [submittedQuery, setSubmittedQuery] = useState(params.query || params.destination || "");
+  const [date, setDate] = useState<Date | null>(params.date ? new Date(params.date) : null);
+  const [people, setPeople] = useState(Math.max(1, Number(params.people) || 1));
+  const [filters, setFilters] = useState<Filters>({ ...initialFilters, maxPrice: params.budget ? Number(params.budget) : undefined });
+  const [draft, setDraft] = useState(filters);
   const [tours, setTours] = useState<Tour[]>([]);
-  const [filteredTours, setFilteredTours] = useState<Tour[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [preferences, setPreferences] = useState<TravelPreferences>({ favorites: [], recent: [], comparison: [] });
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(searchQueryParam || '');
-  const [showFilterModal, setShowFilterModal] = useState(false);
-  const [priceRange, setPriceRange] = useState<'all' | 'low' | 'medium' | 'high'>('all');
-  const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'name'>('default');
+  const [error, setError] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [showDate, setShowDate] = useState(false);
 
-  const getCategoryTitle = () => {
-    if (category === 'search') {
-      return 'Search Results';
-    }
-    switch (category) {
-      case 'top-picks':
-        return 'Top Picks';
-      case 'group-tours':
-        return 'Group Tours';
-      default:
-        return 'All Tours';
-    }
-  };
+  const loadPreferences = useCallback(() => { getTravelPreferences().then(setPreferences); }, []);
+  useFocusEffect(loadPreferences);
 
-  useEffect(() => {
-    loadTours();
-  }, [category]);
-
-  useEffect(() => {
-    filterTours();
-  }, [tours, searchQuery, priceRange, sortBy]);
-
-  const loadTours = async () => {
+  const load = useCallback(async (refresh = false) => {
     try {
-      setIsLoading(true);
-      const toursData = await getTours({ 
-        limit: 100, 
-        sortBy: 'createdAt:desc'
+      refresh ? setRefreshing(true) : setLoading(true);
+      setError("");
+      const response = await searchTours({
+        query: submittedQuery.trim() || undefined,
+        category: filters.category === "all" ? undefined : filters.category,
+        maxPrice: filters.maxPrice,
+        maxDuration: filters.maxDuration,
+        minRating: filters.minRating,
+        date: date?.toISOString().slice(0, 10),
+        people,
+        availableOnly: true,
+        sortBy: filters.sortBy,
+        limit: 100,
       });
-      
-      let filteredTours = toursData.results;
-
-      // Filter by category
-      if (category === 'top-picks') {
-        filteredTours = toursData.results.slice(0, 20);
-      } else if (category === 'group-tours') {
-        filteredTours = toursData.results;
-      }
-
-      setTours(filteredTours);
-    } catch (error) {
-      console.error('Error loading tours:', error);
+      setTours(response.results);
+    } catch (cause: any) {
+      setError(cause.response?.data?.message || "Không thể tải danh sách tour.");
     } finally {
-      setIsLoading(false);
+      setLoading(false);
+      setRefreshing(false);
     }
+  }, [date, filters, people, submittedQuery]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const favorite = async (id: string) => setPreferences(await toggleFavorite(id));
+  const submitSearch = () => {
+    const next = query.trim();
+    if (next === submittedQuery) void load();
+    else setSubmittedQuery(next);
+  };
+  const compare = async (id: string) => {
+    try { setPreferences(await toggleComparison(id)); }
+    catch (cause: any) { setError(cause.message); }
   };
 
-  const filterTours = () => {
-    let result = [...tours];
-
-    // Search filter
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      result = result.filter(
-        tour =>
-          tour.name.toLowerCase().includes(query) ||
-          tour.destination.toLowerCase().includes(query)
-      );
-    }
-
-    // Price range filter
-    if (priceRange !== 'all') {
-      result = result.filter(tour => {
-        const price = tour.pricePerPerson;
-        switch (priceRange) {
-          case 'low':
-            return price < 5000000;
-          case 'medium':
-            return price >= 5000000 && price < 15000000;
-          case 'high':
-            return price >= 15000000;
-          default:
-            return true;
-        }
-      });
-    }
-
-    // Sort
-    switch (sortBy) {
-      case 'price-asc':
-        result.sort((a, b) => a.pricePerPerson - b.pricePerPerson);
-        break;
-      case 'price-desc':
-        result.sort((a, b) => b.pricePerPerson - a.pricePerPerson);
-        break;
-      case 'name':
-        result.sort((a, b) => a.name.localeCompare(b.name));
-        break;
-      default:
-        break;
-    }
-
-    setFilteredTours(result);
-  };
-
-  const applyFilter = () => {
-    setShowFilterModal(false);
-    filterTours();
-  };
-
-  const resetFilter = () => {
-    setPriceRange('all');
-    setSortBy('default');
-    setShowFilterModal(false);
-  };
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadTours();
-    setRefreshing(false);
-  };
-
-  const handleTourPress = (tour: Tour) => {
-    const hasHotels = Array.isArray(tour.hotels) && tour.hotels.length > 0;
-    if (hasHotels) {
-      router.push({ 
-        pathname: '/tour-hotel-booking' as any, 
-        params: { tourId: tour.id } 
-      });
-    } else {
-      router.push({ 
-        pathname: '/tour-detail' as any, 
-        params: { id: tour.id } 
-      });
-    }
-  };
-
-  const displayTours = filteredTours.length > 0 ? filteredTours : tours;
-
-  if (isLoading) {
-    return (
-      <View style={styles.container}>
-        <StatusBar style="dark" />
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#2196F3" />
-          <Text style={styles.loadingText}>Loading...</Text>
-        </View>
-      </View>
-    );
-  }
-
+  const activeFilterCount = [filters.category !== "all", filters.maxPrice, filters.maxDuration, filters.minRating].filter(Boolean).length;
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={s.safe} edges={["top", "left", "right"]}>
       <StatusBar style="dark" />
-      
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity 
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Ionicons name="arrow-back" size={24} color="#000000" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>{getCategoryTitle()}</Text>
-        <View style={styles.placeholder} />
+      <View style={s.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Quay lại" onPress={() => router.back()} style={s.iconButton}><Ionicons name="arrow-back" size={22} color={travelColors.ink} /></Pressable>
+        <View style={{ flex: 1 }}><Text style={s.eyebrow}>KHÁM PHÁ</Text><Text style={s.title}>Tìm chuyến đi phù hợp</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Tour yêu thích" onPress={() => router.push("/favorites")} style={s.iconButton}><Ionicons name="heart-outline" size={22} color={travelColors.primary} /></Pressable>
       </View>
-
-      {/* Explore Title */}
-      <View style={styles.exploreTitleContainer}>
-        <Text style={styles.exploreTitle}>
-          Explore <Text style={styles.exploreTitleBold}>{getCategoryTitle()}</Text>
-        </Text>
-      </View>
-
-      {/* Search and Filter Row */}
-      <View style={styles.searchFilterRow}>
-        <View style={styles.searchContainer}>
-          <Ionicons name="search-outline" size={20} color="#999" />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search Here"
-            placeholderTextColor="#999"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-        </View>
-        <TouchableOpacity 
-          style={styles.filterButton}
-          onPress={() => setShowFilterModal(true)}
-        >
-          <MaterialIcons name="tune" size={24} color="#2196F3" />
-          {(priceRange !== 'all' || sortBy !== 'default') && (
-            <View style={styles.filterBadge} />
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Category Badge */}
-      {category === 'group-tours' && (
-        <View style={styles.categoryBadgeContainer}>
-          <Ionicons name="square" size={16} color="#FF6B6B" />
-          <Text style={styles.categoryBadgeText}>Group Tours</Text>
-        </View>
-      )}
-
-      {/* Tours List */}
       <ScrollView
-        style={styles.scrollView}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
+        style={{ flex: 1 }}
+        contentContainerStyle={[s.content, preferences.comparison.length > 0 && { paddingBottom: 110 }]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={travelColors.primary} />}
       >
-        <View style={styles.toursContainer}>
-          {displayTours.map((tour, index) => (
-            <TouchableOpacity
-              key={tour.id}
-              style={styles.tourCard}
-              onPress={() => handleTourPress(tour)}
-              activeOpacity={0.7}
-            >
-              {/* Tour Image */}
-              <Image
-                source={{ uri: tour.images?.[0] || 'https://via.placeholder.com/300x200' }}
-                style={styles.tourImage}
-              />
-
-              {/* Rating Badge */}
-              <View style={styles.ratingBadge}>
-                <Ionicons name="star" size={14} color="#FFD700" />
-                <Text style={styles.ratingText}>4.5</Text>
-              </View>
-
-              {/* Tour Info */}
-              <View style={styles.tourInfo}>
-                <Text style={styles.tourName} numberOfLines={1}>
-                  {tour.name}
-                </Text>
-                <View style={styles.tourLocationRow}>
-                  <Ionicons name="location-outline" size={14} color="#999" />
-                  <Text style={styles.tourLocation} numberOfLines={1}>
-                    {tour.destination}
-                  </Text>
-                </View>
-                <View style={styles.tourFooter}>
-                  <View>
-                    <Text style={styles.tourPrice}>
-                      {tour.pricePerPerson.toLocaleString('vi-VN')}₫
-                    </Text>
-                  </View>
-                  <View style={styles.tourBookButton}>
-                    <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-                  </View>
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))}
+        <View style={s.searchCard}>
+          <View style={s.searchLine}><Ionicons name="search-outline" size={20} color={travelColors.primary} /><TextInput accessibilityLabel="Điểm đến hoặc tên tour" value={query} onChangeText={setQuery} onSubmitEditing={submitSearch} placeholder="Bạn muốn đi đâu?" placeholderTextColor="#82958E" returnKeyType="search" style={s.searchInput} /></View>
+          <View style={s.quickRow}>
+            <Pressable onPress={() => setShowDate(true)} style={s.quickField}><Ionicons name="calendar-outline" size={18} color={travelColors.primary} /><View><Text style={s.quickLabel}>Ngày đi</Text><Text style={s.quickValue}>{date ? date.toLocaleDateString("vi-VN") : "Bất kỳ"}</Text></View></Pressable>
+            <View style={s.divider} />
+            <View style={s.quickField}><Ionicons name="people-outline" size={18} color={travelColors.primary} /><View style={{ flex: 1 }}><Text style={s.quickLabel}>Số khách</Text><View style={s.counter}><Pressable accessibilityLabel="Giảm số khách" onPress={() => setPeople(Math.max(1, people - 1))} hitSlop={8}><Ionicons name="remove-circle-outline" size={22} color={travelColors.primary} /></Pressable><Text style={s.quickValue}>{people}</Text><Pressable accessibilityLabel="Tăng số khách" onPress={() => setPeople(Math.min(100, people + 1))} hitSlop={8}><Ionicons name="add-circle-outline" size={22} color={travelColors.primary} /></Pressable></View></View></View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={submitSearch} style={s.primaryButton}><Ionicons name="search" size={18} color="white" /><Text style={s.primaryText}>Tìm tour còn chỗ</Text></Pressable>
         </View>
 
-        {/* Empty State */}
-        {displayTours.length === 0 && !isLoading && (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="search-outline" size={64} color="#E0E0E0" />
-            <Text style={styles.emptyText}>No tours found</Text>
-            <Text style={styles.emptySubText}>
-              {searchQuery ? 'Try different keywords' : 'Please try again later'}
-            </Text>
-          </View>
-        )}
-
-        <View style={{ height: 100 }} />
+        <View style={s.toolbar}><View><Text style={s.resultTitle}>{loading ? "Đang tìm..." : `${tours.length} tour phù hợp`}</Text><Text style={s.resultCaption}>Giá, lịch và số chỗ được cập nhật từ hệ thống</Text></View><Pressable accessibilityRole="button" onPress={() => { setDraft(filters); setShowFilters(true); }} style={s.filterButton}><Ionicons name="options-outline" size={20} color={travelColors.primary} />{activeFilterCount > 0 && <View style={s.badge}><Text style={s.badgeText}>{activeFilterCount}</Text></View>}</Pressable></View>
+        {error ? <StatePanel icon="cloud-offline-outline" title="Chưa tải được dữ liệu" message={error} actionLabel="Thử lại" onAction={() => load()} /> : loading ? <LoadingCards /> : tours.length ? <View style={{ gap: 16 }}>{tours.map((tour) => <TourCard key={tour.id} tour={tour} favorite={preferences.favorites.includes(tour.id)} compared={preferences.comparison.includes(tour.id)} onPress={() => router.push({ pathname: "/tour-detail", params: { id: tour.id } })} onFavorite={() => favorite(tour.id)} onCompare={() => compare(tour.id)} />)}</View> : <StatePanel icon="map-outline" title="Chưa có tour phù hợp" message="Hãy thử bỏ ngày đi, tăng ngân sách hoặc chọn điểm đến khác." actionLabel="Xóa bộ lọc" onAction={() => { setQuery(""); setSubmittedQuery(""); setDate(null); setPeople(1); setFilters(initialFilters); }} />}
       </ScrollView>
 
-      {/* Filter Modal */}
-      <Modal
-        visible={showFilterModal}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setShowFilterModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Lọc & Sắp xếp</Text>
-              <TouchableOpacity onPress={() => setShowFilterModal(false)}>
-                <Ionicons name="close" size={24} color="#666" />
-              </TouchableOpacity>
-            </View>
+      {preferences.comparison.length > 0 && <View style={s.compareBar}><View><Text style={s.compareTitle}>Đang chọn {preferences.comparison.length}/3 tour</Text><Text style={s.compareCaption}>Đặt cạnh nhau để chọn dễ hơn</Text></View><Pressable accessibilityRole="button" disabled={preferences.comparison.length < 2} onPress={() => router.push("/compare-tours")} style={[s.compareButton, preferences.comparison.length < 2 && { opacity: 0.45 }]}><Ionicons name="git-compare-outline" size={18} color="white" /><Text style={s.compareButtonText}>So sánh</Text></Pressable></View>}
 
-            {/* Price Range */}
-            <View style={styles.filterSection}>
-              <Text style={styles.filterLabel}>Khoảng giá</Text>
-              <View style={styles.filterOptions}>
-                <TouchableOpacity
-                  style={[styles.filterOption, priceRange === 'all' && styles.filterOptionActive]}
-                  onPress={() => setPriceRange('all')}
-                >
-                  <Text style={[styles.filterOptionText, priceRange === 'all' && styles.filterOptionTextActive]}>
-                    Tất cả
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.filterOption, priceRange === 'low' && styles.filterOptionActive]}
-                  onPress={() => setPriceRange('low')}
-                >
-                  <Text style={[styles.filterOptionText, priceRange === 'low' && styles.filterOptionTextActive]}>
-                    {'< 5tr'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.filterOption, priceRange === 'medium' && styles.filterOptionActive]}
-                  onPress={() => setPriceRange('medium')}
-                >
-                  <Text style={[styles.filterOptionText, priceRange === 'medium' && styles.filterOptionTextActive]}>
-                    5tr - 15tr
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.filterOption, priceRange === 'high' && styles.filterOptionActive]}
-                  onPress={() => setPriceRange('high')}
-                >
-                  <Text style={[styles.filterOptionText, priceRange === 'high' && styles.filterOptionTextActive]}>
-                    {'> 15tr'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Sort By */}
-            <View style={styles.filterSection}>
-              <Text style={styles.filterLabel}>Sắp xếp theo</Text>
-              <TouchableOpacity
-                style={styles.sortOption}
-                onPress={() => setSortBy('default')}
-              >
-                <Text style={styles.sortOptionText}>Mặc định</Text>
-                {sortBy === 'default' && (
-                  <Ionicons name="checkmark-circle" size={20} color="#2196F3" />
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.sortOption}
-                onPress={() => setSortBy('price-asc')}
-              >
-                <Text style={styles.sortOptionText}>Giá tăng dần</Text>
-                {sortBy === 'price-asc' && (
-                  <Ionicons name="checkmark-circle" size={20} color="#2196F3" />
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.sortOption}
-                onPress={() => setSortBy('price-desc')}
-              >
-                <Text style={styles.sortOptionText}>Giá giảm dần</Text>
-                {sortBy === 'price-desc' && (
-                  <Ionicons name="checkmark-circle" size={20} color="#2196F3" />
-                )}
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.sortOption}
-                onPress={() => setSortBy('name')}
-              >
-                <Text style={styles.sortOptionText}>Tên A-Z</Text>
-                {sortBy === 'name' && (
-                  <Ionicons name="checkmark-circle" size={20} color="#2196F3" />
-                )}
-              </TouchableOpacity>
-            </View>
-
-            {/* Action Buttons */}
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                style={styles.resetButton}
-                onPress={resetFilter}
-              >
-                <Text style={styles.resetButtonText}>Đặt lại</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.applyButton}
-                onPress={applyFilter}
-              >
-                <Text style={styles.applyButtonText}>Áp dụng</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+      {showDate && <DateTimePicker value={date || new Date()} minimumDate={new Date()} mode="date" onChange={(_, selected) => { if (Platform.OS !== "ios") setShowDate(false); if (selected) setDate(selected); }} />}
+      <Modal visible={showFilters} transparent animationType="slide" onRequestClose={() => setShowFilters(false)}>
+        <View style={s.scrim}><View style={s.sheet}><View style={s.sheetHeader}><Text style={s.sheetTitle}>Bộ lọc tour</Text><Pressable accessibilityLabel="Đóng bộ lọc" onPress={() => setShowFilters(false)} style={s.iconButton}><Ionicons name="close" size={23} color={travelColors.ink} /></Pressable></View><ScrollView contentContainerStyle={s.sheetContent}>
+          <Text style={s.label}>Loại chuyến đi</Text><View style={s.chips}>{categories.map(([value, label, icon]) => <Pressable key={value} onPress={() => setDraft({ ...draft, category: value })} style={[s.chip, draft.category === value && s.chipActive]}><Ionicons name={icon} size={17} color={draft.category === value ? "white" : travelColors.primary} /><Text style={[s.chipText, draft.category === value && { color: "white" }]}>{label}</Text></Pressable>)}</View>
+          <Text style={s.label}>Ngân sách mỗi người</Text><View style={s.chips}>{[[undefined, "Bất kỳ"], [4000000, "Đến 4 triệu"], [5000000, "Đến 5 triệu"], [7000000, "Đến 7 triệu"]].map(([value, label]) => <Pressable key={String(value)} onPress={() => setDraft({ ...draft, maxPrice: value as number | undefined })} style={[s.chip, draft.maxPrice === value && s.chipActive]}><Text style={[s.chipText, draft.maxPrice === value && { color: "white" }]}>{label}</Text></Pressable>)}</View>
+          <Text style={s.label}>Thời lượng</Text><View style={s.chips}>{[[undefined, "Bất kỳ"], [3, "Tối đa 3 ngày"], [5, "Tối đa 5 ngày"]].map(([value, label]) => <Pressable key={String(value)} onPress={() => setDraft({ ...draft, maxDuration: value as number | undefined })} style={[s.chip, draft.maxDuration === value && s.chipActive]}><Text style={[s.chipText, draft.maxDuration === value && { color: "white" }]}>{label}</Text></Pressable>)}</View>
+          <Text style={s.label}>Đánh giá</Text><View style={s.chips}>{[[undefined, "Tất cả"], [4, "Từ 4 sao"], [4.5, "Từ 4,5 sao"]].map(([value, label]) => <Pressable key={String(value)} onPress={() => setDraft({ ...draft, minRating: value as number | undefined })} style={[s.chip, draft.minRating === value && s.chipActive]}><Ionicons name="star" size={15} color={draft.minRating === value ? "white" : "#E98113"} /><Text style={[s.chipText, draft.minRating === value && { color: "white" }]}>{label}</Text></Pressable>)}</View>
+          <Text style={s.label}>Sắp xếp</Text><View style={s.chips}>{[["rating:desc", "Đánh giá tốt"], ["pricePerPerson:asc", "Giá thấp"], ["pricePerPerson:desc", "Giá cao"]].map(([value, label]) => <Pressable key={value} onPress={() => setDraft({ ...draft, sortBy: value })} style={[s.chip, draft.sortBy === value && s.chipActive]}><Text style={[s.chipText, draft.sortBy === value && { color: "white" }]}>{label}</Text></Pressable>)}</View>
+        </ScrollView><View style={s.sheetFooter}><Pressable onPress={() => setDraft(initialFilters)} style={s.secondaryButton}><Text style={s.secondaryText}>Đặt lại</Text></Pressable><Pressable onPress={() => { setFilters(draft); setShowFilters(false); }} style={s.applyButton}><Text style={s.primaryText}>Áp dụng</Text></Pressable></View></View></View>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 30,
-    paddingBottom: 16,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#000000',
-  },
-  placeholder: {
-    width: 40,
-  },
-  exploreTitleContainer: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-  },
-  exploreTitle: {
-    fontSize: 24,
-    color: '#333333',
-  },
-  exploreTitleBold: {
-    fontWeight: '700',
-    color: '#000000',
-  },
-  searchFilterRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-    gap: 12,
-  },
-  searchContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    height: 48,
-    gap: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    color: '#000000',
-  },
-  filterButton: {
-    width: 48,
-    height: 48,
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  filterBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FF3B30',
-  },
-  categoryBadgeContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    gap: 8,
-  },
-  categoryBadgeText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#000000',
-  },
-  scrollView: {
-    flex: 1,
-  },
-  toursContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 16,
-  },
-  tourCard: {
-    width: (width - 56) / 2,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    overflow: 'hidden',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  tourImage: {
-    width: '100%',
-    height: (width - 56) / 2,
-    backgroundColor: '#E0E0E0',
-  },
-  tourInfo: {
-    padding: 14,
-  },
-  tourName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 6,
-  },
-  tourLocationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 12,
-    gap: 4,
-  },
-  tourLocation: {
-    fontSize: 13,
-    color: '#999',
-    flex: 1,
-  },
-  tourFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  tourPrice: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#2196F3',
-  },
-  tourBookButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#2196F3',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  ratingBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    gap: 4,
-  },
-  ratingText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1A1A1A',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#666',
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 60,
-    paddingHorizontal: 40,
-  },
-  emptyText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#333',
-    marginTop: 16,
-    marginBottom: 8,
-  },
-  emptySubText: {
-    fontSize: 14,
-    color: '#999',
-    textAlign: 'center',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: 20,
-    paddingBottom: 40,
-    paddingHorizontal: 20,
-    maxHeight: '80%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#000000',
-  },
-  filterSection: {
-    marginBottom: 24,
-  },
-  filterLabel: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#000000',
-    marginBottom: 12,
-  },
-  filterOptions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  filterOption: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    backgroundColor: '#F5F5F5',
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  filterOptionActive: {
-    backgroundColor: '#2196F3',
-    borderColor: '#1976D2',
-  },
-  filterOptionText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#666',
-  },
-  filterOptionTextActive: {
-    color: '#FFFFFF',
-  },
-  sortOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: '#F5F5F5',
-    borderRadius: 12,
-    marginBottom: 10,
-  },
-  sortOptionText: {
-    fontSize: 15,
-    fontWeight: '500',
-    color: '#000000',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 8,
-  },
-  resetButton: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: '#F5F5F5',
-    alignItems: 'center',
-  },
-  resetButtonText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#666',
-  },
-  applyButton: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    backgroundColor: '#2196F3',
-    alignItems: 'center',
-  },
-  applyButtonText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: travelColors.canvas }, header: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, backgroundColor: "rgba(255,255,255,0.96)", borderBottomWidth: 1, borderColor: travelColors.line }, iconButton: { width: 44, height: 44, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: travelColors.soft }, eyebrow: { color: travelColors.primary, fontSize: 10, letterSpacing: 1.4, fontWeight: "800" }, title: { color: travelColors.ink, fontSize: 20, fontWeight: "800", marginTop: 2 }, content: { padding: 16, gap: 18, paddingBottom: 34 },
+  searchCard: { backgroundColor: "white", borderRadius: 24, padding: 16, gap: 14, borderWidth: 1, borderColor: travelColors.line, ...travelShadow }, searchLine: { minHeight: 50, borderRadius: 16, backgroundColor: "#F4F8F6", flexDirection: "row", alignItems: "center", paddingHorizontal: 14, gap: 10 }, searchInput: { flex: 1, minHeight: 48, color: travelColors.ink, fontSize: 16 }, quickRow: { flexDirection: "row", alignItems: "stretch" }, quickField: { flex: 1, minHeight: 54, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 4 }, divider: { width: 1, backgroundColor: travelColors.line, marginHorizontal: 8 }, quickLabel: { fontSize: 11, color: travelColors.muted }, quickValue: { fontSize: 13, color: travelColors.ink, fontWeight: "700", marginTop: 2 }, counter: { flexDirection: "row", alignItems: "center", gap: 7, marginTop: 2 }, primaryButton: { minHeight: 50, backgroundColor: travelColors.primary, borderRadius: 16, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 }, primaryText: { color: "white", fontSize: 14, fontWeight: "800" },
+  toolbar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, resultTitle: { color: travelColors.ink, fontSize: 17, fontWeight: "800" }, resultCaption: { color: travelColors.muted, fontSize: 11, marginTop: 3 }, filterButton: { width: 48, height: 48, borderRadius: 16, backgroundColor: "white", borderWidth: 1, borderColor: travelColors.line, alignItems: "center", justifyContent: "center" }, badge: { position: "absolute", right: -4, top: -4, minWidth: 20, height: 20, borderRadius: 10, backgroundColor: travelColors.warning, alignItems: "center", justifyContent: "center" }, badgeText: { color: "white", fontSize: 10, fontWeight: "800" },
+  compareBar: { position: "absolute", left: 12, right: 12, bottom: 12, minHeight: 74, borderRadius: 22, backgroundColor: travelColors.ink, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", justifyContent: "space-between", ...travelShadow }, compareTitle: { color: "white", fontSize: 14, fontWeight: "800" }, compareCaption: { color: "#B8D1C9", fontSize: 11, marginTop: 3 }, compareButton: { minHeight: 46, paddingHorizontal: 15, borderRadius: 15, backgroundColor: travelColors.primary, flexDirection: "row", alignItems: "center", gap: 7 }, compareButtonText: { color: "white", fontWeight: "800" },
+  scrim: { flex: 1, backgroundColor: "rgba(9,36,31,0.52)", justifyContent: "flex-end" }, sheet: { maxHeight: "90%", backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden" }, sheetHeader: { minHeight: 64, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, borderBottomWidth: 1, borderColor: travelColors.line }, sheetTitle: { flex: 1, color: travelColors.ink, fontSize: 20, fontWeight: "800" }, sheetContent: { padding: 18, gap: 12 }, label: { color: travelColors.ink, fontSize: 14, fontWeight: "800", marginTop: 8 }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 9 }, chip: { minHeight: 44, borderRadius: 15, borderWidth: 1, borderColor: travelColors.line, paddingHorizontal: 13, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" }, chipActive: { backgroundColor: travelColors.primary, borderColor: travelColors.primary }, chipText: { color: travelColors.ink, fontSize: 13, fontWeight: "600" }, sheetFooter: { flexDirection: "row", gap: 12, padding: 16, borderTopWidth: 1, borderColor: travelColors.line }, secondaryButton: { flex: 1, minHeight: 50, borderRadius: 16, backgroundColor: travelColors.soft, alignItems: "center", justifyContent: "center" }, secondaryText: { color: travelColors.primaryDark, fontWeight: "800" }, applyButton: { flex: 2, minHeight: 50, borderRadius: 16, backgroundColor: travelColors.primary, alignItems: "center", justifyContent: "center" },
 });
