@@ -3,6 +3,7 @@ const validator = require('validator');
 const bcrypt = require('bcryptjs');
 const { toJSON, paginate } = require('./plugins');
 const { roles } = require('../config/roles');
+const avatarPlugin = require('./plugins/avatar.plugin');
 
 const userSchema = mongoose.Schema(
   {
@@ -52,6 +53,7 @@ const userSchema = mongoose.Schema(
 
 // add plugin that converts mongoose to json
 userSchema.plugin(toJSON);
+userSchema.plugin(avatarPlugin);
 userSchema.plugin(paginate);
 
 /**

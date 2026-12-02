@@ -15,6 +15,7 @@ const { errorConverter, errorHandler } = require('./middlewares/error');
 const ApiError = require('./utils/ApiError');
 
 const app = express();
+const avatarStorage = require('./services/avatar.service');
 
 if (config.env !== 'test') {
   app.use(morgan.successHandler);
@@ -40,6 +41,21 @@ app.use(compression());
 // enable cors
 app.use(cors());
 app.options('*', cors());
+
+// Generated JPEGs only. Cross-origin images are used by Expo web and mobile clients.
+app.use(
+  '/uploads/avatars',
+  express.static(avatarStorage.directory, {
+    dotfiles: 'deny',
+    index: false,
+    maxAge: '1y',
+    immutable: true,
+    setHeaders(res) {
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
+  })
+);
 
 // jwt authentication
 app.use(passport.initialize());

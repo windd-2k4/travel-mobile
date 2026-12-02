@@ -21,6 +21,8 @@ services:
       - mongodb
     volumes:
       - .:/usr/src/node-app
+      - api-dependencies:/usr/src/node-app/node_modules
+      - avatar-data:/usr/src/node-app/uploads/avatars
     networks:
       - node-network
 
@@ -35,6 +37,8 @@ services:
 
 volumes:
   dbdata:
+  api-dependencies:
+  avatar-data:
 
 networks:
   node-network:

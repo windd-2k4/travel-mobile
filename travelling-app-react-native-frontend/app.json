@@ -36,6 +36,14 @@
     },
     "plugins": [
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Cho phép Travel chọn ảnh đại diện từ thư viện của bạn.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-router",
         {
           "headers": {
