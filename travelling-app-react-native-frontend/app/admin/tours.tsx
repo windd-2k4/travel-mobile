@@ -1,9 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import AdminTourPreview from "../../components/admin/AdminTourPreview";
+import {
+  AdminPage,
+  AdminLoading,
+  AdminModalFrame,
+  AdminGlyph,
+  AdminModalTitle,
+  createAdminListStyles,
+} from "../../components/admin/AdminMobileUi";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
   ScrollView,
-  StyleSheet,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
@@ -11,19 +19,15 @@ import {
   Modal,
   Platform,
   RefreshControl,
-  Dimensions,
-} from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
-import { getCurrentUser } from '../../services/authService';
+} from "react-native";
+import { useRouter } from "expo-router";
+import { getCurrentUser } from "../../services/authService";
 import {
   getAllBookings,
   confirmBooking as confirmBookingAPI,
   rejectBooking as rejectBookingAPI,
   Booking as BookingType,
-} from '../../services/bookingService';
-
-const { width } = Dimensions.get('window');
+} from "../../services/bookingService";
 
 interface Booking {
   id: string;
@@ -35,8 +39,8 @@ interface Booking {
   startDate: string;
   endDate: string;
   totalPrice: number;
-  status: 'pending' | 'confirmed' | 'cancelled' | 'completed';
-  paymentStatus: 'unpaid' | 'paid' | 'refunded';
+  status: "pending" | "confirmed" | "cancelled" | "completed";
+  paymentStatus: "unpaid" | "paid" | "refunded";
   createdAt: string;
   updatedAt: string;
   tourName?: string;
@@ -49,9 +53,11 @@ export default function AdminToursScreen() {
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'all' | 'pending' | 'confirmed' | 'cancelled'>('all');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [activeFilter, setActiveFilter] = useState<
+    "all" | "pending" | "confirmed" | "cancelled"
+  >("all");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [currentPage, setCurrentPage] = useState(1);
@@ -79,18 +85,20 @@ export default function AdminToursScreen() {
     try {
       setIsLoading(true);
       const userData = await getCurrentUser();
-      
-      if (!userData || userData.role !== 'admin') {
-        Alert.alert('Không có quyền truy cập', 'Bạn không có quyền truy cập trang này', [
-          { text: 'OK', onPress: () => router.back() },
-        ]);
+
+      if (!userData || userData.role !== "admin") {
+        Alert.alert(
+          "Không có quyền truy cập",
+          "Bạn không có quyền truy cập trang này",
+          [{ text: "OK", onPress: () => router.back() }],
+        );
         return;
       }
 
       await loadBookings();
     } catch (error) {
-      console.error('Error checking admin access:', error);
-      Alert.alert('Lỗi', 'Không thể xác thực quyền truy cập');
+      console.error("Error checking admin access:", error);
+      Alert.alert("Lỗi", "Không thể xác thực quyền truy cập");
       router.back();
     } finally {
       setIsLoading(false);
@@ -102,11 +110,11 @@ export default function AdminToursScreen() {
       const params: any = {
         page,
         limit: 20,
-        sortBy: 'createdAt:desc',
+        sortBy: "createdAt:desc",
       };
 
       // Add filter if not 'all'
-      if (activeFilter !== 'all') {
+      if (activeFilter !== "all") {
         params.status = activeFilter;
       }
 
@@ -116,23 +124,30 @@ export default function AdminToursScreen() {
       }
 
       const response = await getAllBookings(params);
-      
+
       // Transform data to include user and tour info
-      const transformedBookings: Booking[] = response.results.map((booking: any) => ({
-        ...booking,
-        id: booking.id || booking._id,
-        tourName: booking.tourId?.name || booking.tour?.name || 'Tour không xác định',
-        customerName: booking.userId?.name || booking.user?.name || 'Khách hàng',
-        customerEmail: booking.userId?.email || booking.user?.email || '',
-        customerPhone: booking.userId?.phone || booking.user?.phone || '',
-      }));
+      const transformedBookings: Booking[] = response.results.map(
+        (booking: any) => ({
+          ...booking,
+          id: booking.id || booking._id,
+          tourName:
+            booking.tourId?.name || booking.tour?.name || "Tour không xác định",
+          customerName:
+            booking.userId?.name || booking.user?.name || "Khách hàng",
+          customerEmail: booking.userId?.email || booking.user?.email || "",
+          customerPhone: booking.userId?.phone || booking.user?.phone || "",
+        }),
+      );
 
       setBookings(transformedBookings);
       setTotalPages(response.totalPages);
       setCurrentPage(response.page);
     } catch (error: any) {
-      console.error('Error loading bookings:', error);
-      Alert.alert('Lỗi', error.response?.data?.message || 'Không thể tải danh sách booking');
+      console.error("Error loading bookings:", error);
+      Alert.alert(
+        "Lỗi",
+        error.response?.data?.message || "Không thể tải danh sách booking",
+      );
     }
   };
 
@@ -149,23 +164,26 @@ export default function AdminToursScreen() {
 
   const confirmApprove = async () => {
     if (!actionBookingId) return;
-    
+
     try {
       setIsProcessing(true);
       await confirmBookingAPI(actionBookingId);
-      setBookings(prev =>
-        prev.map(booking =>
+      setBookings((prev) =>
+        prev.map((booking) =>
           booking.id === actionBookingId
-            ? { ...booking, status: 'confirmed' as const }
-            : booking
-        )
+            ? { ...booking, status: "confirmed" as const }
+            : booking,
+        ),
       );
       setShowConfirmModal(false);
       setActionBookingId(null);
       // Success feedback is shown in the modal
     } catch (error: any) {
-      console.error('Error approving booking:', error);
-      Alert.alert('Lỗi', error.response?.data?.message || 'Không thể phê duyệt booking');
+      console.error("Error approving booking:", error);
+      Alert.alert(
+        "Lỗi",
+        error.response?.data?.message || "Không thể phê duyệt booking",
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -178,23 +196,26 @@ export default function AdminToursScreen() {
 
   const confirmReject = async () => {
     if (!actionBookingId) return;
-    
+
     try {
       setIsProcessing(true);
       await rejectBookingAPI(actionBookingId);
-      setBookings(prev =>
-        prev.map(booking =>
+      setBookings((prev) =>
+        prev.map((booking) =>
           booking.id === actionBookingId
-            ? { ...booking, status: 'cancelled' as const }
-            : booking
-        )
+            ? { ...booking, status: "cancelled" as const }
+            : booking,
+        ),
       );
       setShowRejectModal(false);
       setActionBookingId(null);
       // Success feedback is shown in the modal
     } catch (error: any) {
-      console.error('Error rejecting booking:', error);
-      Alert.alert('Lỗi', error.response?.data?.message || 'Không thể từ chối booking');
+      console.error("Error rejecting booking:", error);
+      Alert.alert(
+        "Lỗi",
+        error.response?.data?.message || "Không thể từ chối booking",
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -206,59 +227,61 @@ export default function AdminToursScreen() {
   };
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
+    return new Intl.NumberFormat("vi-VN", {
+      style: "currency",
+      currency: "VND",
     }).format(amount);
   };
 
   const formatDate = (dateString: string) => {
-    if (!dateString) return '';
+    if (!dateString || Number.isNaN(new Date(dateString).getTime())) return "—";
+    if (!dateString) return "";
     const date = new Date(dateString);
-    return date.toLocaleDateString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
+    return date.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
     });
   };
 
   const formatDateTime = (dateString: string) => {
-    if (!dateString) return '';
+    if (!dateString || Number.isNaN(new Date(dateString).getTime())) return "—";
+    if (!dateString) return "";
     const date = new Date(dateString);
-    return date.toLocaleString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
+    return date.toLocaleString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
     });
   };
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case 'pending':
-        return '#FF9500';
-      case 'confirmed':
-        return '#4CAF50';
-      case 'cancelled':
-        return '#FF3B30';
-      case 'completed':
-        return '#2196F3';
+      case "pending":
+        return "#FF9500";
+      case "confirmed":
+        return "#4CAF50";
+      case "cancelled":
+        return "#FF3B30";
+      case "completed":
+        return "#00846B";
       default:
-        return '#999';
+        return "#70877D";
     }
   };
 
   const getStatusText = (status: string) => {
     switch (status) {
-      case 'pending':
-        return 'Chờ duyệt';
-      case 'confirmed':
-        return 'Đã duyệt';
-      case 'cancelled':
-        return 'Đã hủy';
-      case 'completed':
-        return 'Hoàn thành';
+      case "pending":
+        return "Chờ duyệt";
+      case "confirmed":
+        return "Đã duyệt";
+      case "cancelled":
+        return "Đã hủy";
+      case "completed":
+        return "Hoàn thành";
       default:
         return status;
     }
@@ -266,12 +289,12 @@ export default function AdminToursScreen() {
 
   const getPaymentStatusText = (status: string) => {
     switch (status) {
-      case 'unpaid':
-        return 'Chưa thanh toán';
-      case 'paid':
-        return 'Đã thanh toán';
-      case 'refunded':
-        return 'Đã hoàn tiền';
+      case "unpaid":
+        return "Chưa thanh toán";
+      case "paid":
+        return "Đã thanh toán";
+      case "refunded":
+        return "Đã hoàn tiền";
       default:
         return status;
     }
@@ -279,9 +302,9 @@ export default function AdminToursScreen() {
 
   const stats = {
     total: bookings.length,
-    pending: bookings.filter(b => b.status === 'pending').length,
-    confirmed: bookings.filter(b => b.status === 'confirmed').length,
-    cancelled: bookings.filter(b => b.status === 'cancelled').length,
+    pending: bookings.filter((b) => b.status === "pending").length,
+    confirmed: bookings.filter((b) => b.status === "confirmed").length,
+    cancelled: bookings.filter((b) => b.status === "cancelled").length,
   };
 
   // Reload bookings when filter or search changes
@@ -291,32 +314,14 @@ export default function AdminToursScreen() {
     }
   }, [activeFilter, debouncedSearch]);
 
-  if (isLoading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#2196F3" />
-        <Text style={styles.loadingText}>Đang tải...</Text>
-      </View>
-    );
-  }
-
   return (
-    <View style={styles.container}>
-      <StatusBar style="dark" />
-
+    <AdminPage
+      title="Duyệt đặt tour"
+      count={stats.pending}
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+    >
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Text style={styles.backIcon}>←</Text>
-        </TouchableOpacity>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerSubtitle}>Quản lý</Text>
-          <Text style={styles.headerTitle}>Tour Bookings</Text>
-        </View>
-        <View style={styles.headerBadge}>
-          <Text style={styles.headerBadgeText}>{stats.pending}</Text>
-        </View>
-      </View>
 
       {/* Stats Row */}
       <View style={styles.statsContainer}>
@@ -325,19 +330,19 @@ export default function AdminToursScreen() {
           <Text style={styles.statLabel}>Tổng số</Text>
         </View>
         <View style={styles.statCard}>
-          <Text style={[styles.statValue, { color: '#FF9800' }]}>
+          <Text style={[styles.statValue, { color: "#FF9800" }]}>
             {stats.pending}
           </Text>
           <Text style={styles.statLabel}>Chờ duyệt</Text>
         </View>
         <View style={styles.statCard}>
-          <Text style={[styles.statValue, { color: '#4CAF50' }]}>
+          <Text style={[styles.statValue, { color: "#4CAF50" }]}>
             {stats.confirmed}
           </Text>
           <Text style={styles.statLabel}>Đã duyệt</Text>
         </View>
         <View style={styles.statCard}>
-          <Text style={[styles.statValue, { color: '#FF3B30' }]}>
+          <Text style={[styles.statValue, { color: "#FF3B30" }]}>
             {stats.cancelled}
           </Text>
           <Text style={styles.statLabel}>Đã hủy</Text>
@@ -346,7 +351,7 @@ export default function AdminToursScreen() {
 
       {/* Search Bar */}
       <View style={styles.searchContainer}>
-        <Text style={styles.searchIcon}>🔍</Text>
+        <AdminGlyph name="search-outline" />
         <TextInput
           style={styles.searchInput}
           placeholder="Tìm kiếm theo tên tour, khách hàng..."
@@ -355,7 +360,10 @@ export default function AdminToursScreen() {
           placeholderTextColor="#94A3B8"
         />
         {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => setSearchQuery("")}
+          >
             <Text style={styles.clearIcon}>✕</Text>
           </TouchableOpacity>
         )}
@@ -363,63 +371,74 @@ export default function AdminToursScreen() {
 
       {/* Filter Tabs */}
       <View style={styles.filterContainer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 0 }}
+        >
           <TouchableOpacity
-            style={[styles.filterTab, activeFilter === 'all' && styles.filterTabActive]}
-            onPress={() => setActiveFilter('all')}
+            accessibilityRole="button"
+            style={[
+              styles.filterTab,
+              activeFilter === "all" && styles.filterTabActive,
+            ]}
+            onPress={() => setActiveFilter("all")}
           >
             <Text
               style={[
                 styles.filterTabText,
-                activeFilter === 'all' && styles.filterTabTextActive,
+                activeFilter === "all" && styles.filterTabTextActive,
               ]}
             >
               Tất cả ({stats.total})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={[
               styles.filterTab,
-              activeFilter === 'pending' && styles.filterTabActive,
+              activeFilter === "pending" && styles.filterTabActive,
             ]}
-            onPress={() => setActiveFilter('pending')}
+            onPress={() => setActiveFilter("pending")}
           >
             <Text
               style={[
                 styles.filterTabText,
-                activeFilter === 'pending' && styles.filterTabTextActive,
+                activeFilter === "pending" && styles.filterTabTextActive,
               ]}
             >
               Chờ duyệt ({stats.pending})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={[
               styles.filterTab,
-              activeFilter === 'confirmed' && styles.filterTabActive,
+              activeFilter === "confirmed" && styles.filterTabActive,
             ]}
-            onPress={() => setActiveFilter('confirmed')}
+            onPress={() => setActiveFilter("confirmed")}
           >
             <Text
               style={[
                 styles.filterTabText,
-                activeFilter === 'confirmed' && styles.filterTabTextActive,
+                activeFilter === "confirmed" && styles.filterTabTextActive,
               ]}
             >
               Đã duyệt ({stats.confirmed})
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
+            accessibilityRole="button"
             style={[
               styles.filterTab,
-              activeFilter === 'cancelled' && styles.filterTabActive,
+              activeFilter === "cancelled" && styles.filterTabActive,
             ]}
-            onPress={() => setActiveFilter('cancelled')}
+            onPress={() => setActiveFilter("cancelled")}
           >
             <Text
               style={[
                 styles.filterTabText,
-                activeFilter === 'cancelled' && styles.filterTabTextActive,
+                activeFilter === "cancelled" && styles.filterTabTextActive,
               ]}
             >
               Đã hủy ({stats.cancelled})
@@ -429,16 +448,11 @@ export default function AdminToursScreen() {
       </View>
 
       {/* Bookings List */}
-      <ScrollView
-        style={styles.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#2196F3" />
-        }
-      >
+      {isLoading && <AdminLoading />}
+      <View style={[styles.content, isLoading && { display: "none" }]}>
         {bookings.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>📭</Text>
+            <AdminGlyph name="map-outline" size={32} />
             <Text style={styles.emptyText}>Không tìm thấy booking nào</Text>
           </View>
         ) : (
@@ -446,14 +460,23 @@ export default function AdminToursScreen() {
             <View key={booking.id} style={styles.bookingCard}>
               {/* Header */}
               <View style={styles.bookingHeader}>
-                <View style={styles.bookingTitleContainer}>
-                  <Text style={styles.bookingTourName} numberOfLines={1}>
-                    {booking.tourName}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    marginBottom: 10,
+                  }}
+                >
+                  <Text style={{ fontSize: 10, color: "#607970" }}>
+                    #{booking.id.slice(-6).toUpperCase()}
                   </Text>
                   <View
                     style={[
                       styles.statusBadge,
-                      { backgroundColor: getStatusColor(booking.status) + '20' },
+                      {
+                        backgroundColor: getStatusColor(booking.status) + "20",
+                      },
                     ]}
                   >
                     <View
@@ -472,46 +495,43 @@ export default function AdminToursScreen() {
                     </Text>
                   </View>
                 </View>
+                <AdminTourPreview
+                  tour={booking.tourId}
+                  fallbackName={booking.tourName}
+                />
               </View>
 
               {/* Customer Info */}
               <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>👤</Text>
+                <AdminGlyph name="person-outline" />
                 <View style={styles.infoContent}>
                   <Text style={styles.infoLabel}>Khách hàng</Text>
                   <Text style={styles.infoValue}>{booking.customerName}</Text>
                 </View>
               </View>
 
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>📞</Text>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Số điện thoại</Text>
-                  <Text style={styles.infoValue}>{booking.customerPhone}</Text>
+              {!!booking.customerPhone && (
+                <View style={styles.infoRow}>
+                  <AdminGlyph name="call-outline" />
+                  <View style={styles.infoContent}>
+                    <Text style={styles.infoLabel}>Số điện thoại</Text>
+                    <Text style={styles.infoValue}>
+                      {booking.customerPhone}
+                    </Text>
+                  </View>
                 </View>
-              </View>
+              )}
 
               <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>📅</Text>
+                <AdminGlyph name="calendar-outline" />
                 <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Ngày đi tour</Text>
-                  <Text style={styles.infoValue}>{formatDate(booking.startDate)}</Text>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>📆</Text>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Ngày về</Text>
-                  <Text style={styles.infoValue}>{formatDate(booking.endDate)}</Text>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Text style={styles.infoIcon}>👥</Text>
-                <View style={styles.infoContent}>
-                  <Text style={styles.infoLabel}>Số người</Text>
-                  <Text style={styles.infoValue}>{booking.numberOfPeople} người</Text>
+                  <Text style={styles.infoLabel}>
+                    Lịch trình · {booking.numberOfPeople} khách
+                  </Text>
+                  <Text style={styles.infoValue}>
+                    {formatDate(booking.startDate)} –{" "}
+                    {formatDate(booking.endDate)}
+                  </Text>
                 </View>
               </View>
 
@@ -530,11 +550,11 @@ export default function AdminToursScreen() {
                     styles.paymentBadge,
                     {
                       backgroundColor:
-                        booking.paymentStatus === 'paid'
-                          ? '#4CAF50'
-                          : booking.paymentStatus === 'refunded'
-                          ? '#999'
-                          : '#FF9500',
+                        booking.paymentStatus === "paid"
+                          ? "#4CAF50"
+                          : booking.paymentStatus === "refunded"
+                            ? "#70877D"
+                            : "#FF9500",
                     },
                   ]}
                 >
@@ -542,11 +562,11 @@ export default function AdminToursScreen() {
                     style={[
                       styles.paymentText,
                       {
-                        color: '#FFFFFF',
+                        color: "#FFFFFF",
                       },
                     ]}
                   >
-                    {getPaymentStatusText(booking.paymentStatus || 'unpaid')}
+                    {getPaymentStatusText(booking.paymentStatus || "unpaid")}
                   </Text>
                 </View>
               </View>
@@ -554,21 +574,24 @@ export default function AdminToursScreen() {
               {/* Actions */}
               <View style={styles.actionsContainer}>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.detailButton}
                   onPress={() => handleViewDetail(booking)}
                 >
                   <Text style={styles.detailButtonText}>Chi tiết</Text>
                 </TouchableOpacity>
 
-                {booking.status === 'pending' && (
+                {booking.status === "pending" && (
                   <>
                     <TouchableOpacity
+                      accessibilityRole="button"
                       style={styles.approveButton}
                       onPress={() => handleApprove(booking.id)}
                     >
                       <Text style={styles.approveButtonText}>✓ Phê duyệt</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
+                      accessibilityRole="button"
                       style={styles.rejectButton}
                       onPress={() => handleReject(booking.id)}
                     >
@@ -582,7 +605,7 @@ export default function AdminToursScreen() {
         )}
 
         <View style={{ height: 20 }} />
-      </ScrollView>
+      </View>
 
       {/* Confirm Approval Modal */}
       <Modal
@@ -600,11 +623,12 @@ export default function AdminToursScreen() {
             </View>
             <Text style={styles.confirmModalTitle}>Phê duyệt Booking</Text>
             <Text style={styles.confirmModalMessage}>
-              Bạn có chắc chắn muốn phê duyệt booking này?{'\n'}
+              Bạn có chắc chắn muốn phê duyệt booking này?{"\n"}
               Khách hàng sẽ nhận được thông báo xác nhận.
             </Text>
             <View style={styles.confirmModalButtons}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.confirmModalButton, styles.cancelButton2]}
                 onPress={() => setShowConfirmModal(false)}
                 disabled={isProcessing}
@@ -612,6 +636,7 @@ export default function AdminToursScreen() {
                 <Text style={styles.cancelButtonText2}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.confirmModalButton, styles.approveButton2]}
                 onPress={confirmApprove}
                 disabled={isProcessing}
@@ -643,11 +668,12 @@ export default function AdminToursScreen() {
             </View>
             <Text style={styles.confirmModalTitle}>Từ chối Booking</Text>
             <Text style={styles.confirmModalMessage}>
-              Bạn có chắc chắn muốn từ chối booking này?{'\n'}
+              Bạn có chắc chắn muốn từ chối booking này?{"\n"}
               Hành động này không thể hoàn tác.
             </Text>
             <View style={styles.confirmModalButtons}>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.confirmModalButton, styles.cancelButton2]}
                 onPress={() => setShowRejectModal(false)}
                 disabled={isProcessing}
@@ -655,6 +681,7 @@ export default function AdminToursScreen() {
                 <Text style={styles.cancelButtonText2}>Hủy</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 style={[styles.confirmModalButton, styles.rejectButton2]}
                 onPress={confirmReject}
                 disabled={isProcessing}
@@ -677,16 +704,23 @@ export default function AdminToursScreen() {
         transparent={true}
         onRequestClose={() => setShowDetailModal(false)}
       >
-        <View style={styles.modalOverlay}>
+        <AdminModalFrame style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Chi tiết Booking</Text>
-              <TouchableOpacity onPress={() => setShowDetailModal(false)}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setShowDetailModal(false)}
+              >
                 <Text style={styles.modalCloseIcon}>✕</Text>
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.modalBody} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.modalBody}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {selectedBooking && (
                 <>
                   <View style={styles.modalSection}>
@@ -718,7 +752,9 @@ export default function AdminToursScreen() {
                   </View>
 
                   <View style={styles.modalSection}>
-                    <Text style={styles.modalSectionTitle}>Thông tin khách hàng</Text>
+                    <Text style={styles.modalSectionTitle}>
+                      Thông tin khách hàng
+                    </Text>
                     <View style={styles.modalDetailRow}>
                       <Text style={styles.modalDetailLabel}>Họ tên</Text>
                       <Text style={styles.modalDetailValue}>
@@ -740,7 +776,9 @@ export default function AdminToursScreen() {
                   </View>
 
                   <View style={styles.modalSection}>
-                    <Text style={styles.modalSectionTitle}>Thông tin booking</Text>
+                    <Text style={styles.modalSectionTitle}>
+                      Thông tin booking
+                    </Text>
                     <View style={styles.modalDetailRow}>
                       <Text style={styles.modalDetailLabel}>Ngày đặt</Text>
                       <Text style={styles.modalDetailValue}>
@@ -761,12 +799,19 @@ export default function AdminToursScreen() {
                     <View style={styles.modalDetailRow}>
                       <Text style={styles.modalDetailLabel}>Thanh toán</Text>
                       <Text style={styles.modalDetailValue}>
-                        {getPaymentStatusText(selectedBooking.paymentStatus || 'unpaid')}
+                        {getPaymentStatusText(
+                          selectedBooking.paymentStatus || "unpaid",
+                        )}
                       </Text>
                     </View>
                     <View style={styles.modalDetailRow}>
                       <Text style={styles.modalDetailLabel}>Tổng tiền</Text>
-                      <Text style={[styles.modalDetailValue, styles.modalPriceValue]}>
+                      <Text
+                        style={[
+                          styles.modalDetailValue,
+                          styles.modalPriceValue,
+                        ]}
+                      >
                         {formatCurrency(selectedBooking.totalPrice)}
                       </Text>
                     </View>
@@ -776,543 +821,460 @@ export default function AdminToursScreen() {
                     <View style={styles.modalSection}>
                       <Text style={styles.modalSectionTitle}>Khách sạn</Text>
                       <Text style={styles.modalSpecialRequests}>
-                        {typeof selectedBooking.hotelId === 'string' 
-                          ? 'Đã chọn khách sạn' 
-                          : (selectedBooking as any).hotel?.name || 'Đã chọn khách sạn'}
+                        {typeof selectedBooking.hotelId === "string"
+                          ? "Đã chọn khách sạn"
+                          : (selectedBooking as any).hotel?.name ||
+                            "Đã chọn khách sạn"}
                       </Text>
                     </View>
                   )}
 
-                  {selectedBooking.services && selectedBooking.services.length > 0 && (
-                    <View style={styles.modalSection}>
-                      <Text style={styles.modalSectionTitle}>Dịch vụ bổ sung</Text>
-                      <Text style={styles.modalSpecialRequests}>
-                        {selectedBooking.services.length} dịch vụ đã chọn
-                      </Text>
-                    </View>
-                  )}
+                  {selectedBooking.services &&
+                    selectedBooking.services.length > 0 && (
+                      <View style={styles.modalSection}>
+                        <Text style={styles.modalSectionTitle}>
+                          Dịch vụ bổ sung
+                        </Text>
+                        <Text style={styles.modalSpecialRequests}>
+                          {selectedBooking.services.length} dịch vụ đã chọn
+                        </Text>
+                      </View>
+                    )}
                 </>
               )}
             </ScrollView>
           </View>
-        </View>
+        </AdminModalFrame>
       </Modal>
-    </View>
+    </AdminPage>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F0F2F5',
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#F0F2F5',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#666',
-    fontWeight: '600',
-  },
+const styles = createAdminListStyles(
+  {
+    // Header
 
-  // Header
-  header: {
-    backgroundColor: '#FFFFFF',
-    paddingTop: Platform.OS === 'ios' ? 50 : 30,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#F8F9FA',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  backIcon: {
-    fontSize: 24,
-    color: '#1A1A1A',
-    fontWeight: '600',
-  },
-  headerTitleContainer: {
-    flex: 1,
-  },
-  headerSubtitle: {
-    fontSize: 12,
-    color: '#999',
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#2196F3',
-    letterSpacing: -0.5,
-  },
-  headerBadge: {
-    backgroundColor: '#2196F3',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    minWidth: 32,
-    alignItems: 'center',
-  },
-  headerBadgeText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
+    // Stats
+    statsContainer: {
+      flexDirection: "row",
+      paddingHorizontal: 20,
+      paddingVertical: 16,
+      gap: 12,
+    },
+    statCard: {
+      flex: 1,
+      backgroundColor: "#F4FAF6",
+      borderRadius: 12,
+      padding: 12,
+      alignItems: "center",
+    },
+    statValue: {
+      fontSize: 24,
+      fontWeight: "800",
+      color: "#00846B",
+      marginBottom: 4,
+    },
+    statLabel: {
+      fontSize: 11,
+      color: "#607970",
+      fontWeight: "600",
+    },
 
-  // Stats
-  statsContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    gap: 12,
-  },
-  statCard: {
-    flex: 1,
-    backgroundColor: '#F8F9FA',
-    borderRadius: 12,
-    padding: 12,
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: 24,
-    fontWeight: '800',
-    color: '#2196F3',
-    marginBottom: 4,
-  },
-  statLabel: {
-    fontSize: 11,
-    color: '#666',
-    fontWeight: '600',
-  },
+    // Search
+    searchContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: "#F4FAF6",
+      marginHorizontal: 20,
+      marginBottom: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: "#E2EEE7",
+    },
 
-  // Search
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8F9FA',
-    marginHorizontal: 20,
-    marginBottom: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-  },
-  searchIcon: {
-    fontSize: 18,
-    marginRight: 10,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    color: '#1A1A1A',
-    fontWeight: '500',
-  },
-  clearIcon: {
-    fontSize: 18,
-    color: '#999',
-    fontWeight: '600',
-    paddingLeft: 10,
-  },
+    searchInput: {
+      flex: 1,
+      fontSize: 15,
+      color: "#103B37",
+      fontWeight: "500",
+    },
+    clearIcon: {
+      fontSize: 18,
+      color: "#70877D",
+      fontWeight: "600",
+      paddingLeft: 10,
+    },
 
-  // Filters
-  filterContainer: {
-    paddingHorizontal: 20,
-    marginBottom: 12,
-  },
-  filterTab: {
-    backgroundColor: '#F8F9FA',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 20,
-    marginRight: 8,
-  },
-  filterTabActive: {
-    backgroundColor: '#2196F3',
-  },
-  filterTabText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#666',
-  },
-  filterTabTextActive: {
-    color: '#FFFFFF',
-  },
+    // Filters
+    filterContainer: {
+      paddingHorizontal: 20,
+      marginBottom: 12,
+    },
+    filterTab: {
+      backgroundColor: "#F4FAF6",
+      paddingHorizontal: 20,
+      paddingVertical: 10,
+      borderRadius: 20,
+      marginRight: 8,
+    },
+    filterTabActive: {
+      backgroundColor: "#00846B",
+    },
+    filterTabText: {
+      fontSize: 14,
+      fontWeight: "600",
+      color: "#607970",
+    },
+    filterTabTextActive: {
+      color: "#FFFFFF",
+    },
 
-  // Content
-  content: {
-    flex: 1,
-    paddingHorizontal: 20,
-  },
+    // Content
+    content: {
+      flex: 1,
+      paddingHorizontal: 20,
+    },
 
-  // Booking Card
-  bookingCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#2196F3',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 4,
-    borderLeftWidth: 4,
-    borderLeftColor: '#2196F3',
-  },
-  bookingHeader: {
-    marginBottom: 16,
-  },
-  bookingTitleContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  bookingTourName: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginRight: 12,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 6,
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
+    // Booking Card
+    bookingCard: {
+      backgroundColor: "#FFFFFF",
+      borderRadius: 16,
+      padding: 20,
+      marginBottom: 16,
+      shadowColor: "#00846B",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.08,
+      shadowRadius: 12,
+      elevation: 4,
+      borderLeftWidth: 4,
+      borderLeftColor: "#00846B",
+    },
+    bookingHeader: {
+      marginBottom: 16,
+    },
 
-  // Info Rows
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-  },
-  infoIcon: {
-    fontSize: 18,
-    marginRight: 12,
-    marginTop: 2,
-  },
-  infoContent: {
-    flex: 1,
-  },
-  infoLabel: {
-    fontSize: 12,
-    color: '#999',
-    fontWeight: '500',
-    marginBottom: 2,
-  },
-  infoValue: {
-    fontSize: 15,
-    color: '#1A1A1A',
-    fontWeight: '600',
-  },
+    statusBadge: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+    },
+    statusDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      marginRight: 6,
+    },
+    statusText: {
+      fontSize: 12,
+      fontWeight: "700",
+    },
 
-  divider: {
-    height: 1,
-    backgroundColor: '#F0F2F5',
-    marginVertical: 16,
-  },
+    // Info Rows
+    infoRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      marginBottom: 12,
+    },
 
-  // Price
-  priceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  priceLabel: {
-    fontSize: 13,
-    color: '#999',
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  priceValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#2196F3',
-  },
-  paymentBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-  },
-  paymentText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
+    infoContent: {
+      flex: 1,
+    },
+    infoLabel: {
+      fontSize: 12,
+      color: "#70877D",
+      fontWeight: "500",
+      marginBottom: 2,
+    },
+    infoValue: {
+      fontSize: 15,
+      color: "#103B37",
+      fontWeight: "600",
+    },
 
-  // Actions
-  actionsContainer: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  detailButton: {
-    flex: 1,
-    backgroundColor: '#F8F9FA',
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  detailButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#666',
-  },
-  approveButton: {
-    flex: 1,
-    backgroundColor: '#4CAF50',
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  approveButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  rejectButton: {
-    flex: 1,
-    backgroundColor: '#FF3B30',
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  rejectButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+    divider: {
+      height: 1,
+      backgroundColor: "#F2FAF7",
+      marginVertical: 16,
+    },
 
-  // Empty State
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 60,
-  },
-  emptyIcon: {
-    fontSize: 64,
-    marginBottom: 16,
-    opacity: 0.3,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: '#999',
-    fontWeight: '500',
-  },
+    // Price
+    priceRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 16,
+    },
+    priceLabel: {
+      fontSize: 13,
+      color: "#70877D",
+      fontWeight: "500",
+      marginBottom: 4,
+    },
+    priceValue: {
+      fontSize: 20,
+      fontWeight: "800",
+      color: "#00846B",
+    },
+    paymentBadge: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 12,
+    },
+    paymentText: {
+      fontSize: 12,
+      fontWeight: "700",
+    },
 
-  // Confirm/Reject Modals
-  confirmModalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-  confirmModalContent: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 28,
-    width: '100%',
-    maxWidth: 400,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    elevation: 10,
-  },
-  confirmIconContainer: {
-    marginBottom: 20,
-  },
-  confirmIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: '#E8F5E9',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  rejectIconCircle: {
-    backgroundColor: '#FFEBEE',
-  },
-  confirmIcon: {
-    fontSize: 40,
-    color: '#4CAF50',
-  },
-  rejectIcon: {
-    fontSize: 40,
-    color: '#FF3B30',
-  },
-  confirmModalTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#1A1A1A',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  confirmModalMessage: {
-    fontSize: 15,
-    color: '#666',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 28,
-  },
-  confirmModalButtons: {
-    flexDirection: 'row',
-    gap: 12,
-    width: '100%',
-  },
-  confirmModalButton: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-  cancelButton2: {
-    backgroundColor: '#F8F9FA',
-  },
-  cancelButtonText2: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#666',
-  },
-  approveButton2: {
-    backgroundColor: '#4CAF50',
-    shadowColor: '#4CAF50',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  approveButtonText2: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  rejectButton2: {
-    backgroundColor: '#FF3B30',
-    shadowColor: '#FF3B30',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  rejectButtonText2: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+    // Actions
+    actionsContainer: {
+      flexDirection: "row",
+      gap: 8,
+    },
+    detailButton: {
+      flex: 1,
+      backgroundColor: "#F4FAF6",
+      paddingVertical: 12,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    detailButtonText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: "#607970",
+    },
+    approveButton: {
+      flex: 1,
+      backgroundColor: "#4CAF50",
+      paddingVertical: 12,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    approveButtonText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: "#FFFFFF",
+    },
+    rejectButton: {
+      flex: 1,
+      backgroundColor: "#FF3B30",
+      paddingVertical: 12,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    rejectButtonText: {
+      fontSize: 14,
+      fontWeight: "700",
+      color: "#FFFFFF",
+    },
 
-  // Modal
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
+    // Empty State
+    emptyContainer: {
+      alignItems: "center",
+      paddingVertical: 60,
+    },
+    emptyIcon: {
+      fontSize: 64,
+      marginBottom: 16,
+      opacity: 0.3,
+    },
+    emptyText: {
+      fontSize: 16,
+      color: "#70877D",
+      fontWeight: "500",
+    },
+
+    // Confirm/Reject Modals
+    confirmModalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(0, 0, 0, 0.6)",
+      justifyContent: "center",
+      alignItems: "center",
+      paddingHorizontal: 24,
+    },
+    confirmModalContent: {
+      backgroundColor: "#FFFFFF",
+      borderRadius: 24,
+      padding: 28,
+      width: "100%",
+      maxWidth: 400,
+      alignItems: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.25,
+      shadowRadius: 20,
+      elevation: 10,
+    },
+    confirmIconContainer: {
+      marginBottom: 20,
+    },
+    confirmIconCircle: {
+      width: 80,
+      height: 80,
+      borderRadius: 40,
+      backgroundColor: "#E8F5E9",
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    rejectIconCircle: {
+      backgroundColor: "#FFEBEE",
+    },
+    confirmIcon: {
+      fontSize: 40,
+      color: "#4CAF50",
+    },
+    rejectIcon: {
+      fontSize: 40,
+      color: "#FF3B30",
+    },
+    confirmModalTitle: {
+      fontSize: 22,
+      fontWeight: "800",
+      color: "#103B37",
+      marginBottom: 12,
+      textAlign: "center",
+    },
+    confirmModalMessage: {
+      fontSize: 15,
+      color: "#607970",
+      textAlign: "center",
+      lineHeight: 22,
+      marginBottom: 28,
+    },
+    confirmModalButtons: {
+      flexDirection: "row",
+      gap: 12,
+      width: "100%",
+    },
+    confirmModalButton: {
+      flex: 1,
+      paddingVertical: 14,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 48,
+    },
+    cancelButton2: {
+      backgroundColor: "#F4FAF6",
+    },
+    cancelButtonText2: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: "#607970",
+    },
+    approveButton2: {
+      backgroundColor: "#4CAF50",
+      shadowColor: "#4CAF50",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+      elevation: 4,
+    },
+    approveButtonText2: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: "#FFFFFF",
+    },
+    rejectButton2: {
+      backgroundColor: "#FF3B30",
+      shadowColor: "#FF3B30",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+      elevation: 4,
+    },
+    rejectButtonText2: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: "#FFFFFF",
+    },
+
+    // Modal
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(0, 0, 0, 0.5)",
+      justifyContent: "flex-end",
+    },
+    modalContent: {
+      backgroundColor: "#FFFFFF",
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      maxHeight: "90%",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: -4 },
+      shadowOpacity: 0.1,
+      shadowRadius: 12,
+      elevation: 10,
+    },
+    modalHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingHorizontal: 24,
+      paddingVertical: 20,
+      borderBottomWidth: 1,
+      borderBottomColor: "#F2FAF7",
+    },
+    modalTitle: {
+      fontSize: 20,
+      fontWeight: "800",
+      color: "#103B37",
+    },
+    modalCloseIcon: {
+      fontSize: 24,
+      color: "#607970",
+      fontWeight: "600",
+    },
+    modalBody: {
+      paddingHorizontal: 24,
+      paddingVertical: 20,
+    },
+    modalSection: {
+      marginBottom: 24,
+    },
+    modalSectionTitle: {
+      fontSize: 16,
+      fontWeight: "700",
+      color: "#103B37",
+      marginBottom: 12,
+    },
+    modalDetailRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingVertical: 10,
+      borderBottomWidth: 1,
+      borderBottomColor: "#F4FAF6",
+    },
+    modalDetailLabel: {
+      fontSize: 14,
+      color: "#70877D",
+      fontWeight: "500",
+    },
+    modalDetailValue: {
+      fontSize: 14,
+      color: "#103B37",
+      fontWeight: "600",
+      textAlign: "right",
+      flex: 1,
+      marginLeft: 12,
+    },
+    modalPriceValue: {
+      fontSize: 16,
+      color: "#00846B",
+      fontWeight: "800",
+    },
+    modalSpecialRequests: {
+      fontSize: 14,
+      color: "#607970",
+      lineHeight: 20,
+      backgroundColor: "#F4FAF6",
+      padding: 12,
+      borderRadius: 12,
+    },
   },
-  modalContent: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    maxHeight: '90%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 10,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0F2F5',
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#1A1A1A',
-  },
-  modalCloseIcon: {
-    fontSize: 24,
-    color: '#666',
-    fontWeight: '600',
-  },
-  modalBody: {
-    paddingHorizontal: 24,
-    paddingVertical: 20,
-  },
-  modalSection: {
-    marginBottom: 24,
-  },
-  modalSectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#1A1A1A',
-    marginBottom: 12,
-  },
-  modalDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F8F9FA',
-  },
-  modalDetailLabel: {
-    fontSize: 14,
-    color: '#999',
-    fontWeight: '500',
-  },
-  modalDetailValue: {
-    fontSize: 14,
-    color: '#1A1A1A',
-    fontWeight: '600',
-    textAlign: 'right',
-    flex: 1,
-    marginLeft: 12,
-  },
-  modalPriceValue: {
-    fontSize: 16,
-    color: '#2196F3',
-    fontWeight: '800',
-  },
-  modalSpecialRequests: {
-    fontSize: 14,
-    color: '#666',
-    lineHeight: 20,
-    backgroundColor: '#F8F9FA',
-    padding: 12,
-    borderRadius: 12,
-  },
-});
+  { insetList: true, inlineSearch: true },
+);
