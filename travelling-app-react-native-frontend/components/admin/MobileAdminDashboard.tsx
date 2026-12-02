@@ -18,12 +18,13 @@ import {
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   DashboardData,
   DashboardPeriod,
 } from "../../services/dashboardService";
 import { logout } from "../../services/authService";
-import { colors as C } from "./dashboardStyles";
+import { colors as baseColors } from "./dashboardStyles";
 import {
   formatDate,
   money,
@@ -31,6 +32,15 @@ import {
   statusLabels,
 } from "./DashboardCharts";
 import MobileRevenueChart from "./MobileRevenueChart";
+import BookingTrendChart from "./BookingTrendChart";
+
+const C = {
+  ...baseColors,
+  ink: "#103B37",
+  muted: "#627973",
+  teal: "#00846B",
+  line: "#E5EFEB",
+};
 
 type Icon = keyof typeof Ionicons.glyphMap;
 type Props = {
@@ -115,7 +125,10 @@ function Touch({
       onPress={onPress}
       style={({ pressed }) => [
         style,
-        { opacity: disabled ? 0.45 : pressed ? 0.65 : 1 },
+        {
+          opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        },
       ]}
     >
       {children}
@@ -155,7 +168,7 @@ export default function MobileAdminDashboard({
   const sectionHeading = (
     title: string,
     action?: string,
-    onPress?: () => void
+    onPress?: () => void,
   ) => (
     <View style={m.sectionHeading}>
       <Text accessibilityRole="header" style={m.sectionTitle}>
@@ -173,10 +186,40 @@ export default function MobileAdminDashboard({
   return (
     <SafeAreaView style={m.safe} edges={["top", "left", "right", "bottom"]}>
       <StatusBar style="dark" />
+      <View pointerEvents="none" accessible={false} style={m.scenery}>
+        <Image
+          source={require("../../assets/admin/mint-mountains.png")}
+          style={[
+            StyleSheet.absoluteFillObject,
+            {
+              width: "100%",
+              height: "100%",
+              transform: [{ translateX: width * 0.2 }],
+            },
+          ]}
+          resizeMode="cover"
+        />
+        <LinearGradient
+          colors={["#F2FAF7", "rgba(242,250,247,0)"]}
+          locations={[0.1, 0.5]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={StyleSheet.absoluteFillObject}
+        />
+        <LinearGradient
+          colors={[
+            "rgba(242,251,248,0.1)",
+            "rgba(242,251,248,0.25)",
+            "#F2FAF7",
+          ]}
+          locations={[0, 0.5, 1]}
+          style={StyleSheet.absoluteFillObject}
+        />
+      </View>
       <View style={[m.header, landscape && m.landscapeHeader]}>
         <View style={m.brand}>
           <View style={m.brandMark}>
-            <Ionicons name="compass-outline" size={23} color={C.teal} />
+            <Ionicons name="paper-plane-outline" size={25} color={C.teal} />
           </View>
           <View>
             <Text style={m.brandText}>
@@ -260,7 +303,7 @@ export default function MobileAdminDashboard({
                 ]}
               >
                 <Text
-                  style={[m.periodText, value === period && { color: C.teal }]}
+                  style={[m.periodText, value === period && { color: C.white }]}
                 >
                   {value === "all" ? "Tất cả" : `${value} ngày`}
                 </Text>
@@ -315,7 +358,10 @@ export default function MobileAdminDashboard({
                       </Text>
                     )}
                   </View>
-                  <Ionicons name="arrow-forward" size={20} color="#956216" />
+                  <View style={m.pendingAction}>
+                    <Text style={m.pendingActionText}>Duyệt đơn</Text>
+                    <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                  </View>
                 </Touch>
               )}
               <View
@@ -325,16 +371,50 @@ export default function MobileAdminDashboard({
                 ]}
               >
                 <View style={[m.revenue, landscape && { flex: 1.2 }]}>
+                  <Image
+                    accessible={false}
+                    source={require("../../assets/admin/emerald-balloon.png")}
+                    style={m.revenueArt}
+                    resizeMode="cover"
+                  />
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[
+                      "#00685F",
+                      "rgba(0,107,92,0.92)",
+                      "rgba(0,114,94,0.12)",
+                      "rgba(0,114,94,0)",
+                    ]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    locations={[0, 0.4, 0.78, 1]}
+                    style={[
+                      StyleSheet.absoluteFillObject,
+                      { borderRadius: 24 },
+                    ]}
+                  />
                   <View style={m.between}>
-                    <Text style={m.revenueLabel}>Tiền đã thanh toán</Text>
-                    <Ionicons name="wallet-outline" size={21} color="#CCE8DF" />
+                    <View style={m.row}>
+                      <Ionicons
+                        name="wallet-outline"
+                        size={20}
+                        color="#E3FFF4"
+                      />
+                      <Text style={m.revenueLabel}>Tiền đã thanh toán</Text>
+                    </View>
                   </View>
-                  <Text style={m.revenueValue}>{money(data.summary.paid)}</Text>
+                  <Text
+                    adjustsFontSizeToFit
+                    numberOfLines={1}
+                    style={m.revenueValue}
+                  >
+                    {money(data.summary.paid)}
+                  </Text>
                   <Text style={m.revenueCaption}>
                     {currentPeriod} · Không gồm đơn hủy
                   </Text>
                   <View style={m.revenueDivider} />
-                  <View style={m.between}>
+                  <View style={[m.between, m.revenueFooter]}>
                     <Text style={m.revenueCaption}>Giá trị đặt tour</Text>
                     <Text style={m.bookedValue}>
                       {money(data.summary.booked)}
@@ -361,6 +441,16 @@ export default function MobileAdminDashboard({
                       icon: "map-outline" as Icon,
                       action: () => navigate("/all-tours"),
                     },
+                    {
+                      value: data.catalog.reviews
+                        ? data.catalog.rating.toLocaleString("vi-VN", {
+                            maximumFractionDigits: 1,
+                          })
+                        : "—",
+                      label: "Đánh giá TB",
+                      icon: "star-outline" as Icon,
+                      action: () => navigate("/admin/reviews"),
+                    },
                   ].map((item, index) => (
                     <Touch
                       key={item.label}
@@ -368,12 +458,21 @@ export default function MobileAdminDashboard({
                       onPress={item.action}
                       style={{ ...m.stat, ...(index ? m.statBorder : {}) }}
                     >
-                      <Ionicons name={item.icon} size={20} color={C.muted} />
+                      <View style={m.statIcon}>
+                        <Ionicons name={item.icon} size={22} color="#009B72" />
+                      </View>
                       <Text style={m.statValue}>{item.value}</Text>
                       <Text style={m.statLabel}>{item.label}</Text>
                     </Touch>
                   ))}
                 </View>
+              </View>
+              <BookingTrendChart key={period} data={data} />
+              <View style={m.quickHeading}>
+                <Ionicons name="flash" size={22} color="#00A37B" />
+                <Text accessibilityRole="header" style={m.sectionTitle}>
+                  Thao tác nhanh
+                </Text>
               </View>
               <View style={m.shortcuts}>
                 {management.slice(0, 4).map((item) => (
@@ -381,7 +480,12 @@ export default function MobileAdminDashboard({
                     key={item.path}
                     label={item.title}
                     onPress={() => navigate(item.path)}
-                    style={m.shortcut}
+                    style={{
+                      ...m.shortcut,
+                      ...(item.path === "/admin/tours"
+                        ? m.shortcutFeatured
+                        : {}),
+                    }}
                   >
                     <View style={m.shortcutIcon}>
                       <Ionicons name={item.icon} size={23} color={C.teal} />
@@ -396,7 +500,7 @@ export default function MobileAdminDashboard({
               </View>
               <View>
                 {sectionHeading("Đơn gần đây", "Xem tất cả", () =>
-                  navigate("/admin/bookings")
+                  navigate("/admin/bookings"),
                 )}
                 <Text style={m.sectionCaption}>
                   {currentPeriod} · 3 đơn mới nhất
@@ -461,8 +565,8 @@ export default function MobileAdminDashboard({
                             {booking.paymentStatus === "paid"
                               ? "Đã thanh toán"
                               : booking.paymentStatus === "refunded"
-                              ? "Đã hoàn tiền"
-                              : "Chưa thanh toán"}
+                                ? "Đã hoàn tiền"
+                                : "Chưa thanh toán"}
                           </Text>
                           <Ionicons
                             name="chevron-forward"
@@ -490,7 +594,7 @@ export default function MobileAdminDashboard({
                     <Touch
                       key={booking.id}
                       label={`Xem chuyến ${booking.tour}, ${formatDate(
-                        booking.startDate
+                        booking.startDate,
                       )}`}
                       onPress={() => openBooking(booking.id)}
                       style={{ ...m.departure, ...(index ? m.listBorder : {}) }}
@@ -654,8 +758,8 @@ export default function MobileAdminDashboard({
         {[
           {
             label: "Tổng quan",
-            icon: "grid-outline" as Icon,
-            active: true,
+            icon: "home" as Icon,
+            active: !more,
             action: () => scroll.current?.scrollTo({ y: 0, animated: false }),
           },
           {
@@ -682,21 +786,23 @@ export default function MobileAdminDashboard({
             accessibilityRole="tab"
             accessibilityState={{ selected: tab.active }}
             onPress={tab.action}
-            style={({ pressed }) => [m.tab, pressed && { opacity: 0.65 }]}
+            style={({ pressed }) => [
+              m.tab,
+              tab.active && m.tabActive,
+              pressed && { opacity: 0.65 },
+            ]}
           >
-            <View
-              style={[m.tabIcon, tab.active && { backgroundColor: "#E1F0EA" }]}
-            >
+            <View style={m.tabIcon}>
               <Ionicons
                 name={tab.icon}
                 size={22}
-                color={tab.active ? C.teal : C.muted}
+                color={tab.active ? C.white : C.muted}
               />
             </View>
             <Text
               style={[
                 m.tabLabel,
-                tab.active && { color: C.teal, fontWeight: "700" },
+                tab.active && { color: C.white, fontWeight: "700" },
               ]}
             >
               {tab.label}
@@ -835,35 +941,41 @@ export default function MobileAdminDashboard({
 const m = StyleSheet.create({
   controls: { gap: 20 },
   landscapeControls: { flexDirection: "row", gap: 20, alignItems: "center" },
-  safe: { flex: 1, backgroundColor: "#F4F7F7" },
+  safe: { flex: 1, backgroundColor: "#F2FAF7" },
+  scenery: {
+    position: "absolute",
+    top: 78,
+    left: 0,
+    right: 0,
+    height: 180,
+    overflow: "hidden",
+  },
   header: {
-    minHeight: 68,
+    minHeight: 80,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: C.white,
+    backgroundColor: "rgba(242,251,248,0.65)",
     paddingHorizontal: 20,
     paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderColor: C.line,
   },
   landscapeHeader: { minHeight: 52, paddingVertical: 2 },
   brand: { flexDirection: "row", alignItems: "center", gap: 10 },
   brandMark: {
-    width: 38,
-    height: 38,
-    borderRadius: 13,
-    backgroundColor: "#E5F1EC",
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: "#CFF6E8",
     alignItems: "center",
     justifyContent: "center",
   },
   brandText: {
-    fontSize: 25,
+    fontSize: 28,
     fontWeight: "800",
     color: C.ink,
     letterSpacing: -1,
   },
-  brandLabel: { fontSize: 11, color: C.muted, marginTop: 1 },
+  brandLabel: { fontSize: 11, color: "#506B65", marginTop: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   iconButton: {
     width: 44,
@@ -874,15 +986,17 @@ const m = StyleSheet.create({
   avatar: {
     width: 44,
     height: 44,
-    backgroundColor: "#E9EFED",
-    borderRadius: 16,
+    backgroundColor: "rgba(222,251,240,0.85)",
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: { fontSize: 16, color: C.teal, fontWeight: "700" },
   content: {
-    paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
     paddingBottom: 24,
     gap: 20,
     maxWidth: 820,
@@ -895,11 +1009,13 @@ const m = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  title: { fontSize: 27, fontWeight: "700", color: C.ink, letterSpacing: -0.6 },
-  greeting: { fontSize: 13, lineHeight: 20, color: C.muted, marginTop: 4 },
+  title: { fontSize: 32, fontWeight: "800", color: C.ink, letterSpacing: -0.9 },
+  greeting: { fontSize: 13, lineHeight: 20, color: "#4B6861", marginTop: 4 },
   periods: {
-    backgroundColor: "#E8EEEE",
-    borderRadius: 13,
+    backgroundColor: "rgba(255,255,255,0.58)",
+    borderColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderRadius: 30,
     padding: 4,
     flexDirection: "row",
     gap: 4,
@@ -909,15 +1025,27 @@ const m = StyleSheet.create({
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
+    borderRadius: 24,
   },
-  periodSelected: { backgroundColor: C.white },
+  periodSelected: {
+    backgroundColor: "#00846B",
+    shadowColor: "#00816D",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 2,
+  },
   periodText: { fontSize: 14, color: C.muted, fontWeight: "600" },
   heroRow: { gap: 14 },
   revenue: {
     padding: 20,
-    borderRadius: 22,
-    backgroundColor: "#09685E",
+    borderRadius: 24,
+    backgroundColor: "#006B5D",
+    shadowColor: "#007D68",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 5,
     gap: 8,
   },
   between: {
@@ -936,7 +1064,26 @@ const m = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     marginTop: 4,
   },
-  revenueCaption: { color: "#D0EBE1", fontSize: 12, lineHeight: 19 },
+  revenueArt: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: "65%",
+    height: "100%",
+    borderTopRightRadius: 24,
+    borderBottomRightRadius: 24,
+  },
+  revenueFooter: {
+    backgroundColor: "rgba(0,62,56,0.42)",
+    marginHorizontal: -20,
+    marginBottom: -20,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+  },
+  revenueCaption: { color: "#E3F5ED", fontSize: 12, lineHeight: 19 },
   revenueDivider: { height: 1, backgroundColor: "#3B8B7F", marginVertical: 6 },
   bookedValue: {
     color: C.white,
@@ -947,8 +1094,13 @@ const m = StyleSheet.create({
   statStrip: {
     flexDirection: "row",
     backgroundColor: C.white,
-    borderRadius: 18,
-    paddingVertical: 14,
+    borderRadius: 24,
+    paddingVertical: 16,
+    shadowColor: "#147B70",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 3,
   },
   stat: {
     flex: 1,
@@ -958,6 +1110,15 @@ const m = StyleSheet.create({
     paddingVertical: 6,
   },
   statBorder: { borderLeftWidth: 1, borderColor: C.line },
+  statIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#E1FAEE",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
   statValue: {
     color: C.ink,
     fontSize: 24,
@@ -966,51 +1127,90 @@ const m = StyleSheet.create({
   },
   statLabel: {
     color: C.muted,
-    fontSize: 12,
+    fontSize: 11,
     textAlign: "center",
     lineHeight: 18,
   },
   pending: {
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: "#FBF3E1",
+    padding: 12,
+    borderRadius: 20,
+    backgroundColor: "#FFF3DD",
+    borderWidth: 1,
+    borderColor: "#FFFCF2",
+    shadowColor: "#B58B46",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 14,
+    elevation: 2,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    minHeight: 72,
+    gap: 8,
+    minHeight: 78,
   },
   pendingIcon: {
-    width: 38,
-    height: 38,
+    width: 32,
+    height: 32,
     backgroundColor: "#F5E7C7",
-    borderRadius: 12,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
   pendingTitle: {
-    fontSize: 15,
-    color: "#805717",
-    fontWeight: "600",
+    fontSize: 13,
+    color: "#68481A",
+    fontWeight: "700",
     lineHeight: 21,
   },
   pendingCaption: {
     color: "#826B42",
-    fontSize: 12,
+    fontSize: 10,
     lineHeight: 18,
     marginTop: 2,
   },
   shortcuts: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  shortcut: { flex: 1, alignItems: "center", gap: 8, minHeight: 78 },
-  shortcutIcon: {
-    width: 46,
-    height: 46,
+  pendingAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#B96505",
+    borderRadius: 12,
+    minHeight: 40,
+    paddingHorizontal: 9,
+  },
+  pendingActionText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  quickHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: -8,
+  },
+  shortcut: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#E5EFEB",
-    borderRadius: 16,
+    gap: 8,
+    minHeight: 92,
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
+    shadowColor: "#147B70",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.09,
+    shadowRadius: 14,
+    elevation: 2,
+  },
+  shortcutFeatured: { backgroundColor: "#D6F7EB" },
+  shortcutIcon: {
+    width: 40,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "transparent",
+    borderRadius: 12,
   },
   shortcutText: {
-    fontSize: 12,
+    fontSize: 11,
     lineHeight: 18,
     color: C.ink,
     textAlign: "center",
@@ -1042,7 +1242,7 @@ const m = StyleSheet.create({
     color: C.muted,
     marginBottom: 12,
   },
-  list: { backgroundColor: C.white, borderRadius: 18, overflow: "hidden" },
+  list: { backgroundColor: C.white, borderRadius: 22, overflow: "hidden" },
   booking: { padding: 16, gap: 8 },
   listBorder: { borderTopWidth: 1, borderColor: C.line },
   bookingCode: { fontSize: 12, color: C.muted, letterSpacing: 0.4 },
@@ -1117,12 +1317,20 @@ const m = StyleSheet.create({
   bottomNav: {
     flexDirection: "row",
     backgroundColor: C.white,
-    borderTopWidth: 1,
-    borderColor: C.line,
-    paddingHorizontal: 12,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
+    marginHorizontal: 10,
+    marginBottom: 6,
+    paddingHorizontal: 6,
     paddingTop: 6,
-    paddingBottom: 5,
-    minHeight: 67,
+    paddingBottom: 6,
+    minHeight: 72,
+    shadowColor: "#147B70",
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    elevation: 6,
   },
   landscapeNav: { minHeight: 54, paddingVertical: 3 },
   tab: {
@@ -1131,6 +1339,16 @@ const m = StyleSheet.create({
     justifyContent: "center",
     gap: 3,
     minHeight: 48,
+    borderRadius: 19,
+    paddingVertical: 5,
+  },
+  tabActive: {
+    backgroundColor: "#00846D",
+    shadowColor: "#00846D",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
+    elevation: 3,
   },
   tabIcon: {
     width: 50,

@@ -34,6 +34,8 @@ export type DashboardData = {
   };
   statuses: { status: BookingStatus; count: number }[];
   monthly: { key: string; label: string; booked: number; paid: number }[];
+  bookingTrend?: { key: string; label: string; count: number }[];
+  trendScope?: string;
   popular: {
     id: string;
     name: string;
@@ -48,7 +50,7 @@ export type DashboardData = {
 };
 export const getDashboard = async (
   period: DashboardPeriod,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<DashboardData> => {
   const { data } = await api.get<DashboardData>("/admin/dashboard", {
     params: { period },
