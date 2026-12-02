@@ -1,3 +1,4 @@
+import UserAvatar from "../../components/UserAvatar";
 import {
   AdminPage,
   AdminLoading,
@@ -449,19 +450,12 @@ export default function AdminUsersScreen() {
             {filteredUsers.map((user) => (
               <View key={user.id} style={styles.userCard}>
                 <View style={styles.userHeader}>
-                  <View
-                    style={[
-                      styles.userAvatar,
-                      {
-                        backgroundColor:
-                          user.role === "admin" ? "#006451" : "#00846B",
-                      },
-                    ]}
-                  >
-                    <Text style={styles.userAvatarText}>
-                      {user.name.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
+                  <UserAvatar
+                    name={user?.name}
+                    uri={user?.avatarUrl}
+                    size={40}
+                    radius={14}
+                  />
                   <View style={styles.userInfo}>
                     <Text style={styles.userName}>{user.name}</Text>
                     <View style={styles.userDetailsRow}>
@@ -605,19 +599,12 @@ export default function AdminUsersScreen() {
             {selectedUser && (
               <ScrollView keyboardShouldPersistTaps="handled">
                 <View style={styles.modalUserInfo}>
-                  <View
-                    style={[
-                      styles.modalAvatar,
-                      {
-                        backgroundColor:
-                          selectedUser.role === "admin" ? "#006451" : "#00846B",
-                      },
-                    ]}
-                  >
-                    <Text style={styles.modalAvatarText}>
-                      {selectedUser.name.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
+                  <UserAvatar
+                    name={selectedUser?.name}
+                    uri={selectedUser?.avatarUrl}
+                    size={56}
+                    radius={14}
+                  />
                   <View style={styles.modalUserDetails}>
                     <Text style={styles.modalUserName}>
                       {selectedUser.name}

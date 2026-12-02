@@ -19,6 +19,7 @@ import { getTours, Tour } from "../../services/tourService";
 import { getCurrentUser } from "../../services/authService";
 import { getUnreadCount } from "../../services/notificationService";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import UserAvatar from "../../components/UserAvatar";
 
 const { width } = Dimensions.get("window");
 const CARD_WIDTH = (width - 64) / 2;
@@ -347,9 +348,7 @@ export default function HomeScreen() {
           <View style={styles.headerLeft}>
             <View style={styles.avatarPlaceholder}>
               <TouchableOpacity onPress={() => router.push("/(tabs)/profile")}>
-                <Text style={styles.avatarText}>
-                {user?.name?.charAt(0).toUpperCase() || "B"}
-              </Text>
+                <UserAvatar name={user?.name} uri={user?.avatarUrl} size={44}/>
               </TouchableOpacity>
             </View>
             <View style={styles.headerText}>

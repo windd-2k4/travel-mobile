@@ -32,6 +32,7 @@ import {
   statusLabels,
 } from "./DashboardCharts";
 import MobileRevenueChart from "./MobileRevenueChart";
+import UserAvatar from "../UserAvatar";
 import BookingTrendChart from "./BookingTrendChart";
 
 const C = {
@@ -44,7 +45,7 @@ const C = {
 
 type Icon = keyof typeof Ionicons.glyphMap;
 type Props = {
-  user: { name: string; role: string } | null;
+  user: { name: string; role: string; avatarUrl?: string } | null;
   data: DashboardData | null;
   period: DashboardPeriod;
   loading: boolean;
@@ -241,7 +242,7 @@ export default function MobileAdminDashboard({
             onPress={() => router.push("/profile")}
             style={m.avatar}
           >
-            <Text style={m.avatarText}>{user?.name?.charAt(0) || "A"}</Text>
+            <UserAvatar name={user?.name} uri={user?.avatarUrl} size={42} />
           </Touch>
         </View>
       </View>

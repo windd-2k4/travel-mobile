@@ -1,3 +1,4 @@
+import UserAvatar from "../../components/UserAvatar";
 import {
   AdminPage,
   AdminLoading,
@@ -443,11 +444,16 @@ export default function AdminReviewsScreen() {
                 <View style={styles.cardHeader}>
                   <View style={styles.userSection}>
                     <View style={styles.avatarGradient}>
-                      <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>
-                          {getUserName(review.userId).charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
+                      <UserAvatar
+                        name={getUserName(review.userId)}
+                        uri={
+                          typeof review.userId === "object"
+                            ? review.userId?.avatarUrl
+                            : undefined
+                        }
+                        size={40}
+                        radius={14}
+                      />
                     </View>
                     <View style={styles.userDetails}>
                       <Text style={styles.userName}>

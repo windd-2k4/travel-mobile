@@ -37,6 +37,7 @@ import {
   formatDate,
 } from "../../components/admin/DashboardCharts";
 import MobileAdminDashboard from "../../components/admin/MobileAdminDashboard";
+import UserAvatar from "../../components/UserAvatar";
 
 type IconName = keyof typeof Ionicons.glyphMap;
 const menu: { label: string; icon: IconName; route: string; group?: string }[] =
@@ -120,7 +121,11 @@ export default function AdminDashboardScreen() {
     Platform.OS !== "web" || width < 1000 || Math.min(width, height) < 600;
   const desktop = width >= 1100,
     phone = width < 700;
-  const [user, setUser] = useState<{ name: string; role: string } | null>(null);
+  const [user, setUser] = useState<{
+    name: string;
+    role: string;
+    avatarUrl?: string;
+  } | null>(null);
   const [period, setPeriod] = useState<DashboardPeriod>("30");
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true),
@@ -161,7 +166,7 @@ export default function AdminDashboardScreen() {
       } catch (cause) {
         if (!axios.isCancel(cause) && !controller.signal.aborted)
           setError(
-            "Không thể tải tổng quan. Vui lòng kiểm tra kết nối và thử lại."
+            "Không thể tải tổng quan. Vui lòng kiểm tra kết nối và thử lại.",
           );
       } finally {
         if (!controller.signal.aborted) {
@@ -170,13 +175,13 @@ export default function AdminDashboardScreen() {
         }
       }
     },
-    [period, router]
+    [period, router],
   );
   useFocusEffect(
     useCallback(() => {
       load();
       return () => request.current?.abort();
-    }, [load])
+    }, [load]),
   );
   useEffect(() => {
     if (desktop) setDrawer(false);
@@ -286,7 +291,7 @@ export default function AdminDashboardScreen() {
     data?.recent.filter((b) =>
       `${b.id} ${b.customer} ${b.tour}`
         .toLocaleLowerCase("vi")
-        .includes(search.toLocaleLowerCase("vi"))
+        .includes(search.toLocaleLowerCase("vi")),
     ) || [];
   const openBooking = (id: string) =>
     router.push({ pathname: "/admin/bookings", params: { bookingId: id } });
@@ -344,7 +349,7 @@ export default function AdminDashboardScreen() {
                 onPress={() => router.push("/profile")}
                 style={s.avatar}
               >
-                <Text style={s.avatarText}>{user?.name?.charAt(0) || "A"}</Text>
+                <UserAvatar name={user?.name} uri={user?.avatarUrl} size={40} />
               </Pressable>
             </View>
           </View>
@@ -717,8 +722,8 @@ export default function AdminDashboardScreen() {
                               {b.paymentStatus === "paid"
                                 ? "Đã thanh toán"
                                 : b.paymentStatus === "refunded"
-                                ? "Đã hoàn tiền"
-                                : "Chưa thanh toán"}
+                                  ? "Đã hoàn tiền"
+                                  : "Chưa thanh toán"}
                             </Text>
                           </View>
                           <View style={!phone && { flex: 1 }}>
