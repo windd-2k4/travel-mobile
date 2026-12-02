@@ -54,6 +54,10 @@ test('paid totals exclude cancelled, unpaid and refunded bookings; totals exclud
   expect(result.popular[0].bookings).toBe(3);
   // 20:00 UTC on Dec 1 belongs to Dec 2 in Vietnam.
   expect(result.monthly.find((entry) => entry.key === '2026-12').paid).toBe(1000000);
+  expect(result.bookingTrend.find((entry) => entry.key === '2026-12-02').count).toBe(4);
+  expect(result.bookingTrend.find((entry) => entry.key === '2026-12-01').count).toBe(0);
+  expect(result.bookingTrend.reduce((sum, point) => sum + point.count, 0)).toBe(4);
+  expect(result.bookingTrend).toHaveLength(31);
 });
 
 test('period filters do not truncate all-time pending queue; no future-created bookings are counted', async () => {
@@ -67,6 +71,8 @@ test('period filters do not truncate all-time pending queue; no future-created b
   expect(result.summary.bookings).toBe(2);
   expect(result.pendingAllTime).toBe(1);
   expect(result.recent).toHaveLength(2);
+  expect(result.bookingTrend).toHaveLength(6);
+  expect(result.bookingTrend.find((entry) => entry.key === '2026-09').count).toBe(1);
 });
 
 test('missing referenced customer or tour does not break recent bookings', async () => {

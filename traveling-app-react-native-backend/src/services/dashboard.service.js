@@ -9,6 +9,13 @@ const overview = async (period = '30', now = new Date()) => {
     const date = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth() - 5 + index, 1));
     return { key: date.toISOString().slice(0, 7), label: `T${date.getUTCMonth() + 1}`, booked: 0, paid: 0 };
   });
+  // Include both partial boundary days in the rolling window, in Vietnam time.
+  const dayKey = (date) => new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+  const trendKeys = since
+    ? Array.from({ length: Math.round((Date.parse(dayKey(now)) - Date.parse(dayKey(since))) / 86400000) + 1 }, (_, index) =>
+        new Date(Date.parse(dayKey(since)) + index * 86400000).toISOString().slice(0, 10)
+      )
+    : months.map((month) => month.key);
   const isActive = { $ne: ['$status', 'cancelled'] };
   const isPaid = { $and: [isActive, { $eq: ['$paymentStatus', 'paid'] }] };
   const [aggregation, recent, upcoming, users, tours, hotels, services, reviews] = await Promise.all([
@@ -28,6 +35,20 @@ const overview = async (period = '30', now = new Date()) => {
             },
           ],
           statuses: [{ $group: { _id: '$status', count: { $sum: 1 } } }],
+          bookingTrend: [
+            {
+              $group: {
+                _id: {
+                  $dateToString: {
+                    format: since ? '%Y-%m-%d' : '%Y-%m',
+                    date: '$createdAt',
+                    timezone: 'Asia/Ho_Chi_Minh',
+                  },
+                },
+                count: { $sum: 1 },
+              },
+            },
+          ],
           monthly: [
             {
               $group: {
@@ -108,6 +129,12 @@ const overview = async (period = '30', now = new Date()) => {
       count: (result.statuses.find((entry) => entry._id === status) || {}).count || 0,
     })),
     monthly: months.map((month) => ({ ...month, ...(result.monthly.find((entry) => entry._id === month.key) || {}) })),
+    bookingTrend: trendKeys.map((key) => ({
+      key,
+      label: since ? `${key.slice(8, 10)}/${key.slice(5, 7)}` : `T${Number(key.slice(5, 7))}/${key.slice(2, 4)}`,
+      count: (result.bookingTrend.find((entry) => entry._id === key) || {}).count || 0,
+    })),
+    trendScope: since ? 'Theo ngày tạo đơn · gồm cả đơn hủy' : '6 tháng gần nhất · gồm cả đơn hủy',
     popular: result.popular,
     recent: recent.map(serialize),
     upcoming: upcoming.map(serialize),
