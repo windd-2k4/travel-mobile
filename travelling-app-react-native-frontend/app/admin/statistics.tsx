@@ -1,26 +1,23 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useState } from "react";
 import {
-  ActivityIndicator,
+  Image,
   Pressable,
-  RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import axios from "axios";
-import { getCurrentUser } from "../../services/authService";
+import { LinearGradient } from "expo-linear-gradient";
+import { DashboardPeriod } from "../../services/dashboardService";
 import {
-  DashboardData,
-  DashboardPeriod,
-  getDashboard,
-} from "../../services/dashboardService";
-import { colors as C } from "../../components/admin/dashboardStyles";
+  AdminPage,
+  AdminLoading,
+  adminColors as C,
+  adminShadow,
+} from "../../components/admin/AdminMobileUi";
+import { useAdminDashboard } from "../../components/admin/useAdminDashboard";
 import {
   money,
   statusLabels,
@@ -29,438 +26,332 @@ import {
 import MobileRevenueChart from "../../components/admin/MobileRevenueChart";
 
 type Icon = keyof typeof Ionicons.glyphMap;
-
 export default function AdminStatisticsScreen() {
   const router = useRouter();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
-  const wide = width >= 1000 && height >= 600;
   const [period, setPeriod] = useState<DashboardPeriod>("30");
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
-  const [showMonths, setShowMonths] = useState(false);
-  const request = useRef<AbortController | null>(null);
-
-  const load = useCallback(
-    async (refresh = false) => {
-      request.current?.abort();
-      const controller = new AbortController();
-      request.current = controller;
-      setError("");
-      setRefreshing(refresh);
-      setLoading(!refresh);
-      if (!refresh) setData(null);
-      try {
-        const user = await getCurrentUser();
-        if (controller.signal.aborted) return;
-        if (!user) {
-          router.replace("/login");
-          return;
-        }
-        if (user.role !== "admin") {
-          router.replace("/(tabs)");
-          return;
-        }
-        const result = await getDashboard(period, controller.signal);
-        if (!controller.signal.aborted) setData(result);
-      } catch (cause) {
-        if (!axios.isCancel(cause) && !controller.signal.aborted)
-          setError(
-            "Chưa tải được báo cáo. Vui lòng kiểm tra kết nối và thử lại."
-          );
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [period, router]
-  );
-  useFocusEffect(
-    useCallback(() => {
-      load();
-      return () => request.current?.abort();
-    }, [load])
-  );
-  const periodLabel =
-    period === "all" ? "Toàn bộ thời gian" : `${period} ngày gần đây`;
-  const back = () =>
-    router.canGoBack() ? router.back() : router.replace("/admin");
-  const catalog: { label: string; value: string; icon: Icon; path: string }[] =
-    data
-      ? [
-          {
-            label: "Tài khoản",
-            value: String(data.catalog.users),
-            icon: "people-outline",
-            path: "/admin/users",
-          },
-          {
-            label: "Tour du lịch",
-            value: String(data.catalog.tours),
-            icon: "map-outline",
-            path: "/all-tours",
-          },
-          {
-            label: "Khách sạn",
-            value: String(data.catalog.hotels),
-            icon: "bed-outline",
-            path: "/admin/hotels",
-          },
-          {
-            label: "Dịch vụ",
-            value: String(data.catalog.services),
-            icon: "briefcase-outline",
-            path: "/admin/services",
-          },
-          {
-            label: "Đánh giá",
-            value: String(data.catalog.reviews),
-            icon: "chatbox-ellipses-outline",
-            path: "/admin/reviews",
-          },
-          {
-            label: "Điểm trung bình",
-            value: data.catalog.reviews
-              ? `${data.catalog.rating.toLocaleString("vi-VN", {
-                  maximumFractionDigits: 1,
-                })}/5`
-              : "—",
-            icon: "star-outline",
-            path: "/admin/reviews",
-          },
-        ]
-      : [];
-
+  const [details, setDetails] = useState(false);
+  const [months, setMonths] = useState(false);
+  const { data, loading, refreshing, error, load } = useAdminDashboard(period);
+  const label =
+    period === "all" ? "Toàn bộ thời gian" : period + " ngày gần đây";
+  const catalog: {
+    title: string;
+    value: number | string;
+    icon: Icon;
+    path: string;
+  }[] = data
+    ? [
+        {
+          title: "Tài khoản",
+          value: data.catalog.users,
+          icon: "people-outline",
+          path: "/admin/users",
+        },
+        {
+          title: "Tour du lịch",
+          value: data.catalog.tours,
+          icon: "map-outline",
+          path: "/all-tours",
+        },
+        {
+          title: "Khách sạn",
+          value: data.catalog.hotels,
+          icon: "bed-outline",
+          path: "/admin/hotels",
+        },
+        {
+          title: "Dịch vụ",
+          value: data.catalog.services,
+          icon: "briefcase-outline",
+          path: "/admin/services",
+        },
+        {
+          title: "Đánh giá",
+          value: data.catalog.reviews,
+          icon: "chatbubble-outline",
+          path: "/admin/reviews",
+        },
+        {
+          title: "Điểm TB /5",
+          value: data.catalog.reviews
+            ? data.catalog.rating.toLocaleString("vi-VN", {
+                maximumFractionDigits: 1,
+              })
+            : "—",
+          icon: "star-outline",
+          path: "/admin/reviews",
+        },
+      ]
+    : [];
   return (
-    <SafeAreaView style={s.safe} edges={["top", "bottom", "left", "right"]}>
-      <StatusBar style="dark" />
-      <View
-        style={[s.header, landscape && { minHeight: 52, paddingVertical: 2 }]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Quay lại tổng quan"
-          onPress={back}
-          style={({ pressed }) => [s.iconButton, pressed && { opacity: 0.6 }]}
-        >
-          <Ionicons name="arrow-back" size={23} color={C.ink} />
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={s.headerTitle}>
-            Báo cáo
-          </Text>
-          <Text style={s.caption}>Hoạt động du lịch</Text>
+    <AdminPage
+      title="Báo cáo"
+      subtitle="Theo dõi hoạt động du lịch"
+      refreshing={refreshing}
+      onRefresh={() => load(true)}
+    >
+      <View style={s.content}>
+        <View style={s.periods}>
+          {(["30", "90", "all"] as DashboardPeriod[]).map((value) => (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: period === value }}
+              onPress={() => setPeriod(value)}
+              style={({ pressed }) => [
+                s.period,
+                period === value && s.activePeriod,
+                pressed && s.pressed,
+              ]}
+            >
+              <Text style={[s.periodText, period === value && s.white]}>
+                {value === "all" ? "Tất cả" : value + " ngày"}
+              </Text>
+            </Pressable>
+          ))}
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Làm mới báo cáo"
-          disabled={loading || refreshing}
-          onPress={() => load(true)}
-          style={({ pressed }) => [
-            s.iconButton,
-            { opacity: loading ? 0.4 : pressed ? 0.6 : 1 },
-          ]}
-        >
-          {refreshing ? (
-            <ActivityIndicator color={C.teal} />
-          ) : (
-            <Ionicons name="refresh-outline" size={22} color={C.teal} />
-          )}
-        </Pressable>
-      </View>
-      <ScrollView
-        contentContainerStyle={s.content}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => load(true)}
-            tintColor={C.teal}
-          />
-        }
-      >
-        <View style={s.filter}>
-          <View style={s.periods}>
-            {(["30", "90", "all"] as DashboardPeriod[]).map((value) => (
-              <Pressable
-                key={value}
-                accessibilityRole="button"
-                accessibilityState={{ selected: value === period }}
-                onPress={() => setPeriod(value)}
-                style={({ pressed }) => [
-                  s.period,
-                  value === period && s.activePeriod,
-                  pressed && { opacity: 0.65 },
-                ]}
-              >
-                <Text
-                  style={[s.periodText, value === period && { color: C.teal }]}
-                >
-                  {value === "all" ? "Tất cả" : `${value} ngày`}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <Text style={s.caption}>{periodLabel} · Theo ngày tạo đơn</Text>
-        </View>
+        <Text style={s.caption}>{label} · Theo ngày tạo đơn</Text>
         {!!error && (
           <View accessibilityRole="alert" style={s.error}>
-            <Ionicons name="alert-circle-outline" size={21} color={C.danger} />
-            <View style={{ flex: 1 }}>
-              <Text style={s.errorText}>{error}</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => load()}
-                style={s.retry}
-              >
-                <Text style={s.link}>Thử lại</Text>
-              </Pressable>
-            </View>
+            <Text style={s.body}>{error}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => load()}
+              style={s.toggle}
+            >
+              <Text style={s.link}>Thử lại</Text>
+            </Pressable>
           </View>
         )}
         {loading ? (
-          <View accessibilityLabel="Đang tải báo cáo" style={{ gap: 16 }}>
-            <View style={[s.skeleton, { height: 188 }]} />
-            <View style={s.gridRow}>
-              <View style={[s.skeleton, { flex: 1, height: 110 }]} />
-              <View style={[s.skeleton, { flex: 1, height: 110 }]} />
-            </View>
-            <View style={[s.skeleton, { height: 220 }]} />
-            <Text style={s.caption}>Đang tổng hợp dữ liệu…</Text>
-          </View>
+          <AdminLoading label="Đang tổng hợp báo cáo…" />
         ) : (
           data && (
             <>
               <View
-                style={[
-                  s.financialRow,
-                  (wide || landscape) && { flexDirection: "row" },
-                ]}
+                style={[s.financialRow, landscape && { flexDirection: "row" }]}
               >
-                <View
-                  style={[s.moneyCard, (wide || landscape) && { flex: 1.3 }]}
-                >
-                  <View style={s.between}>
-                    <Text style={s.moneyLabel}>Tiền đã thanh toán</Text>
-                    <Ionicons name="wallet-outline" size={23} color="#D5EBE3" />
+                <View style={[s.moneyCard, landscape && { flex: 1.5 }]}>
+                  <View pointerEvents="none" accessible={false} style={s.art}>
+                    <Image
+                      source={require("../../assets/admin/emerald-balloon.png")}
+                      resizeMode="cover"
+                      style={[
+                        StyleSheet.absoluteFillObject,
+                        { width: "100%", height: "100%" },
+                      ]}
+                    />
+                    <LinearGradient
+                      colors={["#006B5D", "rgba(0,107,93,0.3)"]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={StyleSheet.absoluteFillObject}
+                    />
                   </View>
-                  <Text style={s.moneyValue}>{money(data.summary.paid)}</Text>
-                  <Text style={s.moneyNote}>
-                    Đơn đã thanh toán, không gồm đơn hủy
+                  <View style={s.row}>
+                    <Ionicons name="wallet-outline" size={17} color="#E1FFF0" />
+                    <Text style={s.moneyLabel}>Tiền đã thanh toán</Text>
+                  </View>
+                  <Text
+                    adjustsFontSizeToFit
+                    numberOfLines={1}
+                    style={s.moneyValue}
+                  >
+                    {money(data.summary.paid)}
                   </Text>
-                  <View style={s.divider} />
-                  <View style={s.between}>
+                  <View style={s.moneyFooter}>
                     <Text style={s.moneyNote}>Giá trị đặt tour</Text>
                     <Text style={s.booked}>{money(data.summary.booked)}</Text>
                   </View>
-                  <Text style={s.moneyNote}>
-                    Giá trị đặt tour gồm cả đơn chưa thanh toán.
-                  </Text>
                 </View>
-                <View style={[s.summary, (wide || landscape) && { flex: 1 }]}>
-                  <View style={s.summaryItem}>
+                <View style={[s.summary, landscape && { flex: 1 }]}>
+                  <View style={s.metric}>
                     <Ionicons
                       name="receipt-outline"
-                      size={21}
-                      color={C.muted}
+                      size={18}
+                      color={C.primary}
                     />
-                    <Text style={s.summaryNumber}>{data.summary.bookings}</Text>
-                    <Text style={s.body}>Đơn đặt tour</Text>
+                    <Text style={s.metricValue}>{data.summary.bookings}</Text>
+                    <Text style={s.body}>đơn</Text>
                   </View>
-                  <View style={s.summaryDivider} />
-                  <View style={s.summaryItem}>
-                    <Ionicons name="people-outline" size={21} color={C.muted} />
-                    <Text style={s.summaryNumber}>
-                      {data.summary.travelers}
-                    </Text>
-                    <Text style={s.body}>Lượt khách</Text>
-                    <Text style={s.caption}>Không gồm đơn hủy</Text>
+                  <View style={s.separator} />
+                  <View style={s.metric}>
+                    <Ionicons
+                      name="people-outline"
+                      size={18}
+                      color={C.primary}
+                    />
+                    <Text style={s.metricValue}>{data.summary.travelers}</Text>
+                    <Text style={s.body}>lượt khách</Text>
                   </View>
                 </View>
               </View>
-              {!data.summary.bookings && (
-                <View style={s.empty}>
-                  <Ionicons
-                    name="file-tray-outline"
-                    size={24}
-                    color={C.muted}
-                  />
-                  <Text style={s.body}>
-                    Chưa có đơn đặt tour trong thời gian này.
-                  </Text>
-                  <Text style={s.caption}>
-                    Bạn có thể đổi khoảng thời gian ở phía trên.
-                  </Text>
-                </View>
-              )}
-              <View style={[s.columns, wide && { flexDirection: "row" }]}>
-                <View style={[{ minWidth: 0 }, wide && { flex: 1 }]}>
-                  <Text accessibilityRole="header" style={s.sectionTitle}>
-                    Trạng thái đặt tour
-                  </Text>
-                  <Text style={s.sectionCaption}>
-                    {periodLabel} · {data.summary.bookings} đơn
-                  </Text>
-                  <View style={s.panel}>
-                    {data.statuses.map((item, index) => (
-                      <Pressable
-                        key={item.status}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${statusLabels[item.status]}: ${
-                          item.count
-                        } đơn. Xem danh sách toàn hệ thống`}
-                        onPress={() =>
-                          router.push({
-                            pathname: "/admin/bookings",
-                            params: { status: item.status },
-                          })
-                        }
-                        style={({ pressed }) => [
-                          s.statusItem,
-                          index > 0 && s.borderTop,
-                          pressed && { opacity: 0.65 },
-                        ]}
-                      >
-                        <View style={s.between}>
-                          <View style={s.row}>
-                            <View
-                              style={[
-                                s.dot,
-                                {
-                                  backgroundColor:
-                                    statusColors[item.status].bar,
-                                },
-                              ]}
-                            />
-                            <Text style={s.body}>
-                              {statusLabels[item.status]}
-                            </Text>
-                          </View>
-                          <View style={s.row}>
-                            <Text style={s.statusNumber}>{item.count}</Text>
-                            <Text style={s.percent}>
-                              {data.summary.bookings
-                                ? Math.round(
-                                    (item.count / data.summary.bookings) * 100
-                                  )
-                                : 0}
-                              %
-                            </Text>
-                            <Ionicons
-                              name="chevron-forward"
-                              size={16}
-                              color={C.muted}
-                            />
-                          </View>
-                        </View>
-                        <View style={s.progressTrack}>
-                          <View
-                            style={{
-                              width: `${
-                                data.summary.bookings
-                                  ? (item.count / data.summary.bookings) * 100
-                                  : 0
-                              }%`,
-                              height: 4,
-                              backgroundColor: statusColors[item.status].bar,
-                              borderRadius: 3,
-                            }}
-                          />
-                        </View>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <Text style={s.footnote}>
-                    Chạm trạng thái để mở danh sách đơn toàn hệ thống.
-                  </Text>
-                </View>
-                <View style={[{ minWidth: 0 }, wide && { flex: 1 }]}>
-                  <Text accessibilityRole="header" style={s.sectionTitle}>
-                    Tổng quan hệ thống
-                  </Text>
-                  <Text style={s.sectionCaption}>
-                    Tổng số hiện tại · không phụ thuộc bộ lọc
-                  </Text>
-                  <View style={s.catalogGrid}>
-                    {[0, 2, 4].map((start) => (
-                      <View key={start} style={s.gridRow}>
-                        {catalog.slice(start, start + 2).map((item) => (
-                          <Pressable
-                            key={item.label}
-                            accessibilityRole="button"
-                            accessibilityLabel={`${item.label}: ${item.value}`}
-                            onPress={() => router.push(item.path as never)}
-                            style={({ pressed }) => [
-                              s.catalogCard,
-                              pressed && { opacity: 0.65 },
-                            ]}
-                          >
-                            <Ionicons
-                              name={item.icon}
-                              size={22}
-                              color={C.teal}
-                            />
-                            <Text style={s.catalogValue}>{item.value}</Text>
-                            <Text style={s.body}>{item.label}</Text>
-                          </Pressable>
-                        ))}
+              <View>
+                <Text accessibilityRole="header" style={s.sectionTitle}>
+                  Trạng thái đặt tour
+                </Text>
+                <View style={s.statusGrid}>
+                  {data.statuses.map((item) => (
+                    <Pressable
+                      key={item.status}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        statusLabels[item.status] +
+                        ": " +
+                        item.count +
+                        " đơn. Xem danh sách toàn hệ thống"
+                      }
+                      onPress={() =>
+                        router.push({
+                          pathname: "/admin/bookings",
+                          params: { status: item.status },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        s.statusCard,
+                        landscape && { width: "24%" },
+                        pressed && s.pressed,
+                      ]}
+                    >
+                      <View style={s.statusTop}>
+                        <View
+                          style={[
+                            s.dot,
+                            { backgroundColor: statusColors[item.status].bar },
+                          ]}
+                        />
+                        <Text style={s.statusLabel}>
+                          {statusLabels[item.status]}
+                        </Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={12}
+                          color={C.muted}
+                        />
                       </View>
-                    ))}
-                  </View>
-                  {!data.catalog.reviews && (
-                    <Text style={s.footnote}>
-                      Chưa có đánh giá để tính điểm trung bình.
-                    </Text>
-                  )}
+                      <View style={s.between}>
+                        <Text style={s.statusValue}>
+                          {item.count} <Text style={s.caption}>đơn</Text>
+                        </Text>
+                        <Text style={s.caption}>
+                          {data.summary.bookings
+                            ? Math.round(
+                                (item.count / data.summary.bookings) * 100,
+                              )
+                            : 0}
+                          %
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+                {!data.summary.bookings && (
+                  <Text style={s.note}>
+                    Chưa có đơn trong khoảng thời gian này. Hãy chọn khoảng
+                    khác.
+                  </Text>
+                )}
+                <Text style={s.note}>
+                  Chạm trạng thái để xem đơn toàn hệ thống.
+                </Text>
+              </View>
+              <View>
+                <Text accessibilityRole="header" style={s.sectionTitle}>
+                  Danh mục hệ thống
+                </Text>
+                <Text style={s.note}>
+                  Tổng số hiện tại · không phụ thuộc bộ lọc
+                </Text>
+                <View style={s.catalogGrid}>
+                  {[0, 2, 4].map((start) => (
+                    <View key={start} style={s.catalogRow}>
+                      {catalog.slice(start, start + 2).map((item) => (
+                        <Pressable
+                          key={item.title}
+                          accessibilityRole="button"
+                          accessibilityLabel={item.title + ": " + item.value}
+                          onPress={() => router.push(item.path as never)}
+                          style={({ pressed }) => [
+                            s.catalog,
+                            pressed && s.pressed,
+                          ]}
+                        >
+                          <Ionicons
+                            name={item.icon}
+                            size={18}
+                            color={C.primary}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={s.catalogLabel}>{item.title}</Text>
+                            <Text style={s.catalogValue}>{item.value}</Text>
+                          </View>
+                        </Pressable>
+                      ))}
+                    </View>
+                  ))}
                 </View>
               </View>
               <View style={s.panel}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ expanded: showMonths }}
-                  onPress={() => setShowMonths(!showMonths)}
-                  style={({ pressed }) => [
-                    s.monthToggle,
-                    pressed && { opacity: 0.65 },
-                  ]}
+                  accessibilityState={{ expanded: months }}
+                  onPress={() => setMonths(!months)}
+                  style={({ pressed }) => [s.toggle, pressed && s.pressed]}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={s.sectionTitle}>Xu hướng 6 tháng</Text>
+                    <Text style={s.bodyStrong}>Xu hướng tiền đặt tour</Text>
                     <Text style={s.caption}>
-                      Trong khoảng thời gian đã chọn
+                      6 tháng gần nhất · trong bộ lọc đã chọn
                     </Text>
                   </View>
                   <Ionicons
-                    name={showMonths ? "chevron-up" : "chevron-down"}
-                    size={21}
-                    color={C.teal}
+                    name={months ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={C.primary}
                   />
                 </Pressable>
-                {showMonths && (
-                  <View style={s.monthContent}>
+                {months && (
+                  <View style={s.expanded}>
                     <MobileRevenueChart months={data.monthly} />
-                    <Text style={s.caption}>
-                      Số tiền phân theo ngày tạo đơn. Hệ thống chưa lưu ngày thu
-                      tiền.
+                    <Text style={s.note}>
+                      Phân theo ngày tạo đơn; chưa phải ngày thu tiền.
                     </Text>
                   </View>
                 )}
               </View>
-              <View style={s.definition}>
-                <Ionicons
-                  name="information-circle-outline"
-                  size={19}
-                  color={C.muted}
-                />
-                <Text style={[s.caption, { flex: 1 }]}>
-                  Báo cáo và dashboard dùng chung công thức. Tiền đã thanh toán
-                  chỉ tính đơn có trạng thái thanh toán “paid” và chưa hủy. Các
-                  chỉ số này chưa thay thế báo cáo kế toán.
-                </Text>
+              <View style={s.panel}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: details }}
+                  onPress={() => setDetails(!details)}
+                  style={({ pressed }) => [s.toggle, pressed && s.pressed]}
+                >
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={19}
+                    color={C.primary}
+                  />
+                  <Text style={[s.bodyStrong, { flex: 1 }]}>
+                    Cách tính số liệu
+                  </Text>
+                  <Ionicons
+                    name={details ? "chevron-up" : "chevron-down"}
+                    size={18}
+                    color={C.primary}
+                  />
+                </Pressable>
+                {details && (
+                  <View style={s.expanded}>
+                    <Text style={s.note}>
+                      Tiền đã thanh toán: đơn paid và chưa hủy. Giá trị đặt
+                      tour: mọi đơn chưa hủy, gồm cả đơn chưa thanh toán. Lượt
+                      khách không gồm đơn hủy. Số đơn và phân bổ trạng thái gồm
+                      cả đơn hủy. Các số liệu này chưa thay thế báo cáo kế toán.
+                    </Text>
+                  </View>
+                )}
               </View>
               <Text style={s.updated}>
                 Cập nhật{" "}
@@ -470,192 +361,169 @@ export default function AdminStatisticsScreen() {
                   minute: "2-digit",
                   day: "2-digit",
                   month: "2-digit",
-                })}{" "}
-                · Kéo xuống để làm mới
+                })}
               </Text>
             </>
           )
         )}
-      </ScrollView>
-    </SafeAreaView>
+      </View>
+    </AdminPage>
   );
 }
 const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F4F7F7" },
-  header: {
-    minHeight: 68,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: C.white,
-    borderBottomWidth: 1,
-    borderColor: C.line,
-  },
-  headerTitle: {
-    fontSize: 21,
-    fontWeight: "700",
-    color: C.ink,
-    letterSpacing: -0.4,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  content: {
-    width: "100%",
-    maxWidth: 1120,
-    alignSelf: "center",
-    padding: 20,
-    paddingBottom: 28,
-    gap: 22,
-  },
-  filter: { gap: 10 },
+  financialRow: { gap: 12, minWidth: 0 },
+  content: { paddingHorizontal: 16, paddingTop: 4, gap: 12 },
   periods: {
     flexDirection: "row",
-    backgroundColor: "#E6EDEC",
-    padding: 4,
-    gap: 4,
-    borderRadius: 13,
+    borderRadius: 26,
+    padding: 3,
+    backgroundColor: "rgba(255,255,255,0.8)",
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
   },
   period: {
     flex: 1,
     minHeight: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
   },
-  activePeriod: { backgroundColor: C.white },
-  periodText: { fontSize: 14, fontWeight: "600", color: C.muted },
-  caption: { fontSize: 12, lineHeight: 19, color: C.muted },
-  body: { fontSize: 14, lineHeight: 21, color: C.ink },
-  row: { flexDirection: "row", gap: 8, alignItems: "center" },
+  activePeriod: { backgroundColor: C.primary },
+  periodText: { fontSize: 13, fontWeight: "600", color: C.muted },
+  white: { color: "white" },
+  pressed: { opacity: 0.65 },
+  caption: { fontSize: 11, lineHeight: 16, color: C.muted },
+  body: { fontSize: 13, lineHeight: 19, color: C.ink },
+  bodyStrong: { fontSize: 14, fontWeight: "600", color: C.ink },
+  link: { fontSize: 13, fontWeight: "600", color: C.primary },
+  row: { flexDirection: "row", gap: 7, alignItems: "center" },
   between: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 8,
+    alignItems: "center",
+    gap: 6,
   },
-  financialRow: { gap: 14 },
   moneyCard: {
-    backgroundColor: "#09685E",
-    padding: 20,
-    borderRadius: 22,
-    gap: 10,
+    backgroundColor: "#006B5D",
+    borderRadius: 20,
+    padding: 14,
+    gap: 7,
+    ...adminShadow,
+    overflow: "hidden",
   },
-  moneyLabel: { color: "#DAF0E8", fontSize: 14 },
+  art: {
+    position: "absolute",
+    right: 0,
+    top: 0,
+    bottom: 0,
+    width: "45%",
+    opacity: 0.75,
+  },
+  moneyLabel: { fontSize: 12, color: "#E1FFF0" },
   moneyValue: {
-    color: C.white,
-    fontSize: 31,
-    fontWeight: "700",
+    fontSize: 27,
+    fontWeight: "800",
+    color: "#FFFFFF",
     letterSpacing: -0.6,
     fontVariant: ["tabular-nums"],
   },
-  moneyNote: { color: "#D0EBE1", fontSize: 12, lineHeight: 19 },
+  moneyFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+    borderTopWidth: 1,
+    borderColor: "rgba(255,255,255,0.2)",
+    paddingTop: 8,
+  },
+  moneyNote: { fontSize: 11, color: "#E1FFF0" },
   booked: {
-    color: C.white,
-    fontSize: 16,
-    fontWeight: "600",
+    fontSize: 14,
+    fontWeight: "700",
+    color: "white",
     fontVariant: ["tabular-nums"],
   },
-  divider: { height: 1, backgroundColor: "#3B8B7F", marginVertical: 4 },
   summary: {
-    backgroundColor: C.white,
-    borderRadius: 18,
     flexDirection: "row",
-    paddingVertical: 18,
+    backgroundColor: "white",
+    borderRadius: 16,
+    paddingVertical: 12,
+    ...adminShadow,
   },
-  summaryItem: {
+  metric: {
     flex: 1,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
-    paddingHorizontal: 8,
+    gap: 7,
   },
-  summaryDivider: { width: 1, backgroundColor: C.line },
-  summaryNumber: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: C.ink,
-    fontVariant: ["tabular-nums"],
-  },
-  columns: { gap: 24 },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: C.ink,
-    letterSpacing: -0.3,
-  },
-  sectionCaption: {
-    fontSize: 12,
-    lineHeight: 19,
-    color: C.muted,
-    marginTop: 6,
-    marginBottom: 12,
-  },
-  panel: { backgroundColor: C.white, borderRadius: 18, overflow: "hidden" },
-  statusItem: { padding: 16, gap: 10, minHeight: 72 },
-  borderTop: { borderTopWidth: 1, borderColor: C.line },
-  dot: { width: 9, height: 9, borderRadius: 4 },
-  statusNumber: {
+  metricValue: {
     fontSize: 19,
     fontWeight: "700",
     color: C.ink,
     fontVariant: ["tabular-nums"],
   },
-  percent: { width: 35, textAlign: "right", color: C.muted, fontSize: 12 },
-  progressTrack: {
-    height: 4,
-    borderRadius: 3,
-    backgroundColor: "#F0F4F3",
-    overflow: "hidden",
+  separator: { width: 1, backgroundColor: C.line },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: C.ink,
+    marginBottom: 8,
+    letterSpacing: -0.3,
   },
-  footnote: { color: C.muted, fontSize: 11, lineHeight: 18, marginTop: 8 },
-  catalogGrid: { gap: 12 },
-  gridRow: { flexDirection: "row", gap: 12 },
-  catalogCard: {
-    flex: 1,
-    minWidth: 0,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: C.white,
+  statusGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
     gap: 8,
   },
-  catalogValue: {
-    fontSize: 27,
+  statusCard: {
+    width: "48.5%",
+    borderRadius: 16,
+    padding: 12,
+    gap: 6,
+    backgroundColor: "white",
+    ...adminShadow,
+  },
+  statusTop: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  statusLabel: { flex: 1, fontSize: 12, color: C.muted },
+  statusValue: {
+    fontSize: 21,
     fontWeight: "700",
     color: C.ink,
     fontVariant: ["tabular-nums"],
   },
-  monthToggle: {
+  note: { fontSize: 11, lineHeight: 17, color: C.muted, marginTop: 6 },
+  catalogGrid: { gap: 8, marginTop: 10 },
+  catalogRow: { flexDirection: "row", gap: 8 },
+  catalog: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 16,
-    padding: 18,
-    minHeight: 76,
-  },
-  monthContent: { padding: 18, paddingTop: 0 },
-  definition: { flexDirection: "row", gap: 8 },
-  updated: {
-    color: C.muted,
-    fontSize: 11,
-    lineHeight: 18,
-    textAlign: "center",
-  },
-  empty: { padding: 18, gap: 6, backgroundColor: C.white, borderRadius: 16 },
-  error: {
-    flexDirection: "row",
-    gap: 10,
-    padding: 16,
-    backgroundColor: "#FFF0ED",
+    backgroundColor: "white",
     borderRadius: 16,
+    padding: 12,
+    gap: 10,
+    ...adminShadow,
   },
-  errorText: { fontSize: 14, lineHeight: 21, color: C.danger },
-  retry: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start" },
-  link: { fontSize: 14, color: C.teal, fontWeight: "600" },
-  skeleton: { borderRadius: 18, backgroundColor: "#E2EAE7" },
+  catalogValue: { fontSize: 18, fontWeight: "700", color: C.ink },
+  catalogLabel: { fontSize: 11, color: C.muted },
+  panel: { backgroundColor: "white", borderRadius: 18, ...adminShadow },
+  toggle: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 12,
+  },
+  expanded: { padding: 12, paddingTop: 0 },
+  updated: {
+    fontSize: 10,
+    textAlign: "center",
+    color: C.muted,
+    lineHeight: 16,
+  },
+  error: { padding: 12, borderRadius: 16, backgroundColor: "#FFF0ED" },
 });
