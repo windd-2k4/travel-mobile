@@ -8,7 +8,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import axios from 'axios';
-import { ChatResponse, ChatTurn, getChatStatus, sendChatMessage } from '../services/chatService';
+import { ChatResponse, ChatTurn, clearChatHistory, getChatHistory, getChatStatus, sendChatMessage } from '../services/chatService';
+import { toggleComparison } from '../services/travelPreferences';
 
 type Message = ChatTurn & { id: number; time: string; result?: ChatResponse };
 const colors = {
@@ -48,8 +49,12 @@ export default function TravelChatbot() {
   useEffect(() => {
     if (!open) return;
     let mounted = true;
-    getChatStatus().then((status) => {
-      if (mounted) { setMode(status.mode); setSuggestions(status.suggestions); }
+    Promise.all([getChatStatus(), getChatHistory()]).then(([status, history]) => {
+      if (!mounted) return;
+      setMode(status.mode); setSuggestions(status.suggestions);
+      if (history.length) {
+        setMessages([welcome(), ...history.map((item) => ({ ...item, id: ++sequence.current, time: clock() }))]);
+      }
     }).catch(() => { if (mounted) setMode('unknown'); });
     return () => { mounted = false; };
   }, [open]);
@@ -132,15 +137,19 @@ export default function TravelChatbot() {
                   {item.role === 'assistant' && <Text style={styles.botName}>Tripi</Text>}
                   <Text selectable style={[styles.message, item.role === 'user' && styles.userText]}>{item.content}</Text>
                   {item.result?.tours.map((tour) => (
-                    <Pressable key={tour.id} accessibilityRole="button" accessibilityLabel={`Xem tour ${tour.name}`}
-                      style={({ pressed }) => [styles.tour, { opacity: pressed ? 0.7 : 1 }]}
-                      onPress={() => { setOpen(false); router.push({ pathname: '/tour-detail', params: { id: tour.id } }); }}>
+                    <View key={tour.id} style={styles.tour}>
                       {tour.image && <Image source={{ uri: tour.image }} style={styles.tourImage} accessibilityLabel={tour.destination} />}
                       <View style={{ flex: 1 }}><Text style={styles.tourName}>{tour.name}</Text>
                         <Text style={styles.tourMeta}>{tour.duration}</Text>
                         <Text style={styles.price}>{tour.pricePerPerson.toLocaleString('vi-VN')} đ/người</Text>
-                      </View><Ionicons name="arrow-forward" size={20} color={colors.blue} />
-                    </Pressable>
+                        {!!tour.nextDeparture && <Text style={styles.tourMeta}>Còn {tour.nextDeparture.availableSeats} chỗ</Text>}
+                        <View style={styles.tourActions}>
+                          <Pressable onPress={() => { setOpen(false); router.push({ pathname: '/tour-detail', params: { id: tour.id } }); }} style={styles.tourAction}><Text style={styles.tourActionText}>Xem tour</Text></Pressable>
+                          <Pressable onPress={() => { setOpen(false); router.push({ pathname: '/booking-form', params: { tourId: tour.id } }); }} style={styles.tourActionPrimary}><Text style={styles.tourActionPrimaryText}>Đặt tour</Text></Pressable>
+                          <Pressable accessibilityLabel={`Thêm ${tour.name} vào so sánh`} onPress={async () => { try { await toggleComparison(tour.id); } catch (cause: any) { setError(cause.message); } }} style={styles.compareAction}><Ionicons name="git-compare-outline" size={17} color={colors.blue} /></Pressable>
+                        </View>
+                      </View>
+                    </View>
                   ))}
                   {item.result?.mode === 'catalog' && <Text style={styles.notice}>{item.result.notice}</Text>}
                   <Text style={[styles.time, item.role === 'user' && styles.userText]}>{item.time}</Text>
@@ -157,7 +166,7 @@ export default function TravelChatbot() {
             <View style={styles.composer}>
               <View style={styles.tools}>
                 <Pressable accessibilityRole="button" accessibilityLabel="Bắt đầu cuộc trò chuyện mới" disabled={pending}
-                  style={styles.tool} onPress={() => { setMessages([welcome()]); setError(''); retry.current = null; }}>
+                  style={styles.tool} onPress={async () => { await clearChatHistory(); setMessages([welcome()]); setError(''); retry.current = null; }}>
                   <Ionicons name="refresh-outline" color={colors.muted} size={16} /><Text style={styles.toolText}>Chat mới</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded: showSuggestions }} style={styles.tool} onPress={() => setShowSuggestions(!showSuggestions)}>
@@ -185,7 +194,7 @@ export default function TravelChatbot() {
                   <Ionicons name="paper-plane-outline" color={colors.surface} size={23} />
                 </Pressable>
               </View>
-              {!compact && <Text style={styles.footer}>Kiểm tra chi tiết tour và tổng tiền trước khi đặt chỗ.</Text>}
+              {!compact && <Text style={styles.footer}>Tripi có thể trả lời chưa chính xác. Hãy kiểm tra lịch, số chỗ và tổng tiền trước khi đặt.</Text>}
             </View>
           </KeyboardAvoidingView>
         </View>
@@ -216,9 +225,15 @@ const styles = StyleSheet.create({
   message: { color: colors.ink, fontSize: 16, lineHeight: 25 }, userText: { color: colors.surface },
   time: { fontSize: 11, color: colors.muted, alignSelf: 'flex-end' },
   notice: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  tour: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.border },
+  tour: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 12, borderTopWidth: 1, borderColor: colors.border },
   tourImage: { width: 56, height: 64, borderRadius: 10 }, tourName: { fontSize: 14, lineHeight: 20, fontWeight: '600', color: colors.ink },
   tourMeta: { fontSize: 12, color: colors.muted, marginTop: 2 }, price: { color: '#235BC3', fontSize: 14, fontWeight: '700', marginTop: 4 },
+  tourActions: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 9 },
+  tourAction: { minHeight: 38, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  tourActionText: { color: colors.blue, fontSize: 11, fontWeight: '700' },
+  tourActionPrimary: { minHeight: 38, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.blue, alignItems: 'center', justifyContent: 'center' },
+  tourActionPrimaryText: { color: 'white', fontSize: 11, fontWeight: '700' },
+  compareAction: { width: 44, height: 44, borderRadius: 14, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   typing: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   errorBox: { padding: 12, borderRadius: 12, backgroundColor: '#FFF0ED' }, error: { fontSize: 14, color: colors.error, lineHeight: 20 }, retry: { paddingVertical: 14, minHeight: 44 },
   composer: { padding: 16, paddingTop: 8, backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderWidth: 1, borderColor: colors.pale },
