@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const config = require('../src/config/config');
+const { seedDemoAccounts } = require('./demoAccounts');
 const {
   User,
   Tour,
@@ -42,20 +43,7 @@ const seedUser = async (data) => {
 const seed = async () => {
   await mongoose.connect(config.mongoose.url, config.mongoose.options);
 
-  const admin = await seedUser({
-    name: 'Travel Mobile Admin',
-    email: 'admin@travel-mobile.local',
-    password: 'Admin1234',
-    role: 'admin',
-    isEmailVerified: true,
-  });
-  const customer = await seedUser({
-    name: 'Nguyễn Minh Anh',
-    email: 'user@travel-mobile.local',
-    password: 'User1234',
-    role: 'user',
-    isEmailVerified: true,
-  });
+  const { admin, customer } = await seedDemoAccounts();
   const secondCustomer = await seedUser({
     name: 'Trần Hoàng Nam',
     email: 'nam@travel-mobile.local',
@@ -339,7 +327,7 @@ const seed = async () => {
     adminEmail: admin.email,
     customerEmail: customer.email,
   });
-  console.log('Demo passwords: admin=Admin1234, user=User1234');
+  console.log('Demo login credentials are configured via SEED_* variables in the backend .env.');
 };
 
 seed()
