@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { initDatabase } from '../services/database';
 import { CacheService } from '../services/cacheService';
 import TravelChatbot from '../components/TravelChatbot';
+import { LocaleProvider } from '../contexts/LocaleContext';
 
 export default function RootLayout() {
   // Khởi tạo database khi app start
@@ -22,7 +23,7 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider><LocaleProvider>
       <Stack
         screenOptions={{
           headerShown: false,
@@ -91,6 +92,6 @@ export default function RootLayout() {
       />
     </Stack>
     <TravelChatbot />
-    </SafeAreaProvider>
+    </LocaleProvider></SafeAreaProvider>
   );
 }

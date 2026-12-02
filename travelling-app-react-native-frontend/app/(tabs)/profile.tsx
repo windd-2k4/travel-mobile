@@ -228,6 +228,15 @@ export default function ProfileScreen() {
 
           <TouchableOpacity
             style={styles.menuItem}
+            onPress={() => router.push('/language')}
+          >
+            <Text style={styles.menuIcon}>🌐</Text>
+            <Text style={styles.menuText}>Ngôn ngữ & định dạng</Text>
+            <Text style={styles.menuArrow}>›</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.menuItem}
             onPress={() => setShowHelpModal(true)}
           >
             <Text style={styles.menuIcon}>❓</Text>

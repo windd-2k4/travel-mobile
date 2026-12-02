@@ -1,0 +1,15 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppLanguage } from '../services/localeService';
+import { useLocale } from '../contexts/LocaleContext';
+import { travelColors } from '../components/customer/CustomerUi';
+
+export default function LanguageScreen() {
+  const router = useRouter(); const { language, setLanguage, t } = useLocale();
+  const choose = async (value: AppLanguage) => { await setLanguage(value); };
+  return <SafeAreaView style={s.safe}><View style={s.header}><Pressable accessibilityLabel="Back" onPress={() => router.back()} style={s.icon}><Ionicons name="arrow-back" size={22} color={travelColors.ink} /></Pressable><Text style={s.title}>{t('language')}</Text></View><View style={s.content}><Option active={language === 'vi'} title={t('vietnamese')} subtitle="Tiền tệ VND · ngày DD/MM/YYYY" onPress={() => choose('vi')} /><Option active={language === 'en'} title={t('english')} subtitle="VND currency · date MM/DD/YYYY" onPress={() => choose('en')} /><Text style={s.note}>Lựa chọn này được lưu trên thiết bị và áp dụng cho định dạng tiền, ngày cùng các màn hình đã quốc tế hóa.</Text></View></SafeAreaView>;
+}
+function Option({ active, title, subtitle, onPress }: { active: boolean; title: string; subtitle: string; onPress: () => void }) { return <Pressable onPress={onPress} style={[s.option, active && s.active]}><View style={s.flag}><Ionicons name="language-outline" size={24} color={travelColors.primary} /></View><View style={{ flex: 1 }}><Text style={s.optionTitle}>{title}</Text><Text style={s.subtitle}>{subtitle}</Text></View><Ionicons name={active ? 'checkmark-circle' : 'ellipse-outline'} size={24} color={active ? travelColors.primary : '#B5C4BE'} /></Pressable>; }
+const s = StyleSheet.create({ safe: { flex: 1, backgroundColor: travelColors.canvas }, header: { minHeight: 68, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: 'white', borderBottomWidth: 1, borderColor: travelColors.line }, icon: { width: 44, height: 44, borderRadius: 15, backgroundColor: travelColors.soft, alignItems: 'center', justifyContent: 'center' }, title: { color: travelColors.ink, fontSize: 20, fontWeight: '800' }, content: { padding: 16, gap: 12 }, option: { minHeight: 78, borderRadius: 20, padding: 14, backgroundColor: 'white', borderWidth: 1, borderColor: travelColors.line, flexDirection: 'row', alignItems: 'center', gap: 12 }, active: { borderColor: travelColors.primary, backgroundColor: travelColors.soft }, flag: { width: 46, height: 46, borderRadius: 15, backgroundColor: '#E1F5EC', alignItems: 'center', justifyContent: 'center' }, optionTitle: { color: travelColors.ink, fontSize: 16, fontWeight: '800' }, subtitle: { color: travelColors.muted, fontSize: 12, marginTop: 4 }, note: { color: travelColors.muted, fontSize: 12, lineHeight: 19, marginTop: 8 } });
