@@ -46,8 +46,8 @@ export default function Index() {
 
   // Hiển thị loading screen
   return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
-      <ActivityIndicator size="large" color="#2196F3" />
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F4FAF7' }}>
+      <ActivityIndicator size="large" color="#00846B" />
     </View>
   );
 }
