@@ -1,6 +1,8 @@
 # Admin dashboard
 
-Trang `/admin` dùng Expo React Native hiện có, không thêm thư viện giao diện hoặc biểu đồ. Menu cố định khi viewport từ 1.100px; màn hình nhỏ dùng menu trượt. Thẻ chỉ số và bảng đặt tour thích ứng theo `useWindowDimensions`, thay phép tính chiều rộng cố định lúc import trước đây.
+Trang `/admin` dùng Expo React Native hiện có, không thêm thư viện giao diện hoặc biểu đồ. Mobile có giao diện riêng trong `MobileAdminDashboard.tsx`: header gọn, hàng đợi xử lý ưu tiên, thẻ tiền thanh toán, chỉ số ngắn gọn, thao tác nhanh, danh sách đơn dạng thẻ và thanh điều hướng dưới với mục quản lý mở dạng bottom sheet. Biểu đồ nằm trong phần mở rộng. Nội dung cuộn độc lập với header và thanh điều hướng, có safe area và kéo để làm mới.
+
+Native luôn dùng bố cục mobile. Trên web, viewport rộng dưới 1.000px **hoặc cạnh ngắn dưới 600px** dùng bố cục mobile, để điện thoại xoay ngang không bị nhận thành desktop. Landscape thu gọn header/thanh điều hướng và xếp tiền thanh toán với chỉ số cạnh nhau. Bản desktop giữ menu cạnh trái khi có đủ không gian. Dùng `useWindowDimensions` để phản hồi ngay khi xoay máy.
 
 ## Nội dung
 
@@ -8,8 +10,8 @@ Trang `/admin` dùng Expo React Native hiện có, không thêm thư viện giao
 - Tiền đã thanh toán: tổng `totalPrice` khi `paymentStatus=paid` và `status!=cancelled`.
 - Giá trị đặt tour: tổng giá trị đơn chưa hủy, gồm đơn chưa thanh toán; không phải doanh thu ghi nhận kế toán.
 - Lượt khách: tổng số người trên đơn chưa hủy.
-- Biểu đồ hiển thị 6 tháng gần nhất theo múi giờ Việt Nam, giao với bộ lọc đã chọn. Chọn tháng để xem số tiền. Chưa có trường ngày thu tiền nên không coi đây là dòng tiền theo ngày thanh toán.
-- Đơn gần đây: 5 đơn mới nhất trong thời gian chọn; tìm kiếm chỉ áp dụng cho danh sách này. Bấm đơn mở chi tiết ở trang quản lý.
+- Biểu đồ hiển thị 6 tháng gần nhất theo múi giờ Việt Nam, giao với bộ lọc đã chọn. Desktop chọn tháng để xem số tiền; mobile mở mục “Hiệu quả kinh doanh”, xem từng tháng bằng thanh ngang và số tiền dễ đọc. Chưa có trường ngày thu tiền nên không coi đây là dòng tiền theo ngày thanh toán.
+- Đơn gần đây: mobile hiện 3 đơn và nút xem tất cả; desktop hiện 5 đơn mới nhất trong thời gian chọn và tìm kiếm trong danh sách này. Bấm đơn mở chi tiết ở trang quản lý.
 - Tour phổ biến: số đơn chưa hủy trong thời gian chọn.
 - Hàng đợi xác nhận và đơn sắp khởi hành: toàn hệ thống, độc lập bộ lọc; phạm vi có ghi trên giao diện.
 - Tổng số tài khoản, tour, khách sạn, dịch vụ và đánh giá là số toàn hệ thống.
@@ -35,3 +37,12 @@ npm run web
 ```
 
 Các kiểm thử tích hợp dùng cơ sở dữ liệu có hậu tố `-test` theo thiết lập dự án: quyền truy cập, validation, công thức tiền/khách, bộ lọc, thời gian tương lai và tham chiếu đã xóa.
+
+Kiểm tra bundle native (đầu ra nằm trong `.expo`, không commit):
+
+```powershell
+npx expo export --platform android --output-dir .expo/admin-mobile-check
+npx expo export --platform ios --output-dir .expo/admin-ios-check
+```
+
+Giao diện mobile được kiểm tra qua giả lập viewport 375×667, 393×852 và chiều ngang trên Chrome. Kiểm tra bundle không thay thế kiểm thử trên thiết bị Android/iOS thật.
